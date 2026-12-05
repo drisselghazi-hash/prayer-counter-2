@@ -108,13 +108,13 @@
         <!-- العمود الأيمن: الكاميرا ومنطقة العرض والتتبع (7 أعمدة على الشاشات الكبيرة) -->
         <section class="lg:col-span-7 flex flex-col gap-4">
             <!-- إطار الفيديو والكانفاس -->
-            <div class="relative w-full aspect-video bg-slate-900 rounded-3xl overflow-hidden border border-slate-800 shadow-2xl flex items-center justify-center">
+            <div id="videoBox" style="aspect-ratio:4/3;max-height:75vh;margin:auto" class="relative w-full bg-slate-900 rounded-3xl overflow-hidden border border-slate-800 shadow-2xl flex items-center justify-center">
                 
                 <!-- عنصر الفيديو (مخفي بصرياً أو خلف الكانفاس) -->
-                <video id="inputVideo" class="absolute inset-0 w-full h-full object-cover mirror-view" playsinline muted></video>
+                <video id="inputVideo" style="object-fit:contain" class="absolute inset-0 w-full h-full mirror-view" playsinline muted></video>
                 
                 <!-- كانفاس رسم الهيكل العظمي والبيانات -->
-                <canvas id="outputCanvas" class="absolute inset-0 w-full h-full object-cover mirror-view"></canvas>
+                <canvas id="outputCanvas" style="object-fit:contain" class="absolute inset-0 w-full h-full mirror-view"></canvas>
 
                 <!-- شاشة البداية قبل تشغيل الكاميرا -->
                 <div id="cameraPlaceholder" class="relative z-10 flex flex-col items-center justify-center text-center p-6 max-w-md">
@@ -442,6 +442,14 @@
             const voiceCheck = document.getElementById('voiceAnnouncementCheck');
             if (voiceCheck && !voiceCheck.checked) return;
 
+            const nativeTTS = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech;
+            if (nativeTTS) {
+                try {
+                    nativeTTS.stop().catch(() => {});
+                    nativeTTS.speak({ text: text, lang: 'ar-SA', rate: 0.9, pitch: 1.0, volume: 1.0, category: 'ambient' }).catch((e) => console.warn('TTS', e));
+                } catch (e) { console.warn('TTS', e); }
+                return;
+            }
             if (!('speechSynthesis' in window)) {
                 console.warn('المتصفح لا يدعم النطق الصوتي speechSynthesis');
                 return;
@@ -1314,6 +1322,26 @@
             document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') acquireWake(); });
 
             renderLog();
+        })();
+
+        /* ===== إصلاحات v3: الصوت وأبعاد الكاميرا ===== */
+        (function () {
+            const unlock = () => {
+                try {
+                    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    if (audioCtx.state === 'suspended') audioCtx.resume();
+                } catch (e) {}
+            };
+            ['click', 'touchstart'].forEach(ev => document.addEventListener(ev, unlock, { passive: true }));
+            const box = document.getElementById('videoBox');
+            const fit = () => {
+                if (videoEl.videoWidth && videoEl.videoHeight) {
+                    box.style.aspectRatio = videoEl.videoWidth + ' / ' + videoEl.videoHeight;
+                    box.style.maxWidth = (75 * videoEl.videoWidth / videoEl.videoHeight) + 'vh';
+                }
+            };
+            videoEl.addEventListener('loadedmetadata', fit);
+            videoEl.addEventListener('playing', fit);
         })();
     </script>
 </body>

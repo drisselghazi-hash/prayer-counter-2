@@ -1,3 +1,16 @@
-{"name":"prayer-counter","version":"2.0.0","private":true,
-"dependencies":{"@capacitor/core":"^6.1.2","@capacitor/android":"^6.1.2","@mediapipe/pose":"^0.5.1675469404","@mediapipe/drawing_utils":"^0.3.1675466124","@fontsource/cairo":"^5.0.0"},
-"devDependencies":{"@capacitor/cli":"^6.1.2"}}
+{
+ "name": "prayer-counter",
+ "version": "2.0.0",
+ "private": true,
+ "dependencies": {
+  "@capacitor/core": "^6.1.2",
+  "@capacitor/android": "^6.1.2",
+  "@mediapipe/pose": "^0.5.1675469404",
+  "@mediapipe/drawing_utils": "^0.3.1675466124",
+  "@fontsource/cairo": "^5.0.0",
+  "@capacitor-community/text-to-speech": "^5.1.0"
+ },
+ "devDependencies": {
+  "@capacitor/cli": "^6.1.2"
+ }
+}
