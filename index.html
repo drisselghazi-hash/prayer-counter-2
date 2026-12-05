@@ -1343,6 +1343,137 @@
             videoEl.addEventListener('loadedmetadata', fit);
             videoEl.addEventListener('playing', fit);
         })();
+
+        /* ===== v4: إصلاح الصوت + زر ملء الشاشة ===== */
+        (function () {
+            // ---- نغمات WAV تعمل في أي WebView دون الحاجة لـ AudioContext ----
+            function mkWav(freqs, dur, vol) {
+                const sr = 22050, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+                const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+                w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+                v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+                v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+                for (let i = 0; i < n; i++) {
+                    const t = i / sr, f = freqs[Math.min(freqs.length - 1, Math.floor(t / (dur / freqs.length)))];
+                    const env = Math.min(1, t / 0.03) * Math.pow(1 - t / dur, 1.5);
+                    v.setInt16(44 + i * 2, Math.sin(2 * Math.PI * f * t) * env * vol * 32767, true);
+                }
+                return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+            }
+            const urlRakah = mkWav([440], 0.4, 0.6), urlDone = mkWav([528, 660], 0.8, 0.6);
+            playGentleChime = function (type) {
+                if (!state.soundEnabled) return;
+                const c = document.getElementById('chimeOnRakahCheck');
+                if (c && !c.checked) return;
+                try { const a = new Audio(type === 'complete' ? urlDone : urlRakah); a.volume = 1; a.play().catch(() => {}); } catch (e) {}
+            };
+
+            // ---- النطق عبر مكتبة Capacitor الأصلية ----
+            let tts = null;
+            window.__chimeUrl = urlRakah;
+            try { if (window.Capacitor && Capacitor.registerPlugin) tts = Capacitor.registerPlugin('TextToSpeech'); } catch (e) {}
+            window.__tts = tts;
+            const isNative = () => { try { return window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform(); } catch (e) { return false; } };
+            const prevSpeak = speakArabic;
+            speakArabic = function (text) {
+                if (!state.soundEnabled) return;
+                const vc = document.getElementById('voiceAnnouncementCheck');
+                if (vc && !vc.checked) return;
+                if (tts && isNative()) {
+                    tts.speak({ text: text, lang: 'ar-SA', rate: 0.9, pitch: 1.0, volume: 1.0 })
+                        .catch(() => tts.speak({ text: text, lang: 'ar', rate: 0.9, pitch: 1.0, volume: 1.0 })
+                            .catch((e) => showToast('تعذر النطق: ثبّت صوتاً عربياً من إعدادات تحويل النص إلى كلام. ' + ((e && e.message) || ''))));
+                    return;
+                }
+                prevSpeak(text);
+            };
+
+            // ---- ملء الشاشة ----
+            const st = document.createElement('style');
+            st.textContent = `#videoBox.fs{position:fixed!important;inset:0!important;z-index:9999!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;aspect-ratio:auto!important;border-radius:0!important;margin:0!important;border:0!important;background:#000!important}
+                body.fs-open{overflow:hidden}
+                #fsBtn{position:absolute;bottom:12px;left:12px;z-index:40;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.7);color:#fff;font-size:22px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
+                #fsInfo{display:none;position:absolute;top:12px;right:12px;left:12px;z-index:40;justify-content:space-between;align-items:center;pointer-events:none;color:#fff;font-weight:800;text-shadow:0 1px 4px #000}
+                #videoBox.fs #fsInfo{display:flex}`;
+            document.head.appendChild(st);
+            const box = document.getElementById('videoBox');
+            const btn = document.createElement('button');
+            btn.id = 'fsBtn'; btn.type = 'button'; btn.title = 'ملء الشاشة'; btn.textContent = '⛶';
+            const info = document.createElement('div');
+            info.id = 'fsInfo';
+            info.innerHTML = '<span id="fsPose" style="background:rgba(15,23,42,.65);padding:6px 12px;border-radius:12px;font-size:16px"></span><span id="fsCount" style="background:rgba(5,150,105,.85);padding:6px 16px;border-radius:12px;font-size:22px"></span>';
+            box.appendChild(info); box.appendChild(btn);
+            const toggleFs = () => {
+                const on = !box.classList.contains('fs');
+                box.classList.toggle('fs', on);
+                document.body.classList.toggle('fs-open', on);
+                btn.textContent = on ? '✕' : '⛶';
+                btn.title = on ? 'خروج من ملء الشاشة' : 'ملء الشاشة';
+                if (on) window.scrollTo(0, 0);
+            };
+            btn.addEventListener('click', toggleFs);
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.classList.contains('fs')) toggleFs(); });
+            setInterval(() => {
+                if (!box.classList.contains('fs')) return;
+                document.getElementById('fsCount').textContent = 'الركعات: ' + document.getElementById('rakahCountDisplay').textContent;
+                document.getElementById('fsPose').textContent = document.getElementById('currentPoseLabel').textContent;
+            }, 300);
+        })();
+
+        /* ===== v5: اهتزاز أصلي + لوحة فحص التنبيهات ===== */
+        (function () {
+            const native = () => { try { return window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform(); } catch (e) { return false; } };
+            let hap = null;
+            try { if (window.Capacitor && Capacitor.registerPlugin) hap = Capacitor.registerPlugin('Haptics'); } catch (e) {}
+            const prevVib = triggerVibration;
+            triggerVibration = function (pattern) {
+                const c = document.getElementById('vibrateCheck');
+                if (c && !c.checked) return;
+                if (hap && native()) {
+                    const d = Array.isArray(pattern) ? pattern[0] : (pattern || 80);
+                    hap.vibrate({ duration: Math.max(d, 150) }).catch(() => {});
+                    return;
+                }
+                prevVib(pattern);
+            };
+
+            const b = document.createElement('button');
+            b.textContent = '🔔 فحص';
+            b.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:10000;padding:8px 14px;border-radius:999px;background:#0f172a;color:#fff;border:1px solid #475569;font-size:14px;font-weight:700;cursor:pointer';
+            const p = document.createElement('div');
+            p.style.cssText = 'display:none;position:fixed;inset:0;z-index:10001;background:rgba(2,6,23,.95);color:#e2e8f0;padding:16px;overflow:auto;direction:rtl';
+            p.innerHTML = '<h3 style="font-size:18px;font-weight:800;margin-bottom:8px">فحص التنبيهات</h3><pre id="diagOut" style="white-space:pre-wrap;font-size:14px;line-height:1.9;margin:10px 0"></pre><button id="diagRun" style="padding:10px 18px;border-radius:12px;background:#059669;color:#fff;font-weight:800;margin-left:8px">تشغيل الفحص</button><button id="diagClose" style="padding:10px 18px;border-radius:12px;background:#334155;color:#fff;font-weight:800">إغلاق</button>';
+            document.body.appendChild(b); document.body.appendChild(p);
+            b.onclick = () => { p.style.display = 'block'; };
+            p.querySelector('#diagClose').onclick = () => { p.style.display = 'none'; };
+            const out = p.querySelector('#diagOut');
+            const log = (m) => { out.textContent += m + '\n'; };
+            p.querySelector('#diagRun').onclick = async () => {
+                out.textContent = '';
+                log('المنصة: ' + (native() ? 'تطبيق أندرويد' : 'متصفح'));
+                log('الصوت مفعّل في التطبيق: ' + (state.soundEnabled ? 'نعم' : 'لا (فعّله من الأعلى)'));
+                try { await new Audio(window.__chimeUrl).play(); log('✅ نغمة الصوت: تم التشغيل (إن لم تسمعها فارفع صوت الوسائط)'); }
+                catch (e) { log('❌ نغمة الصوت: ' + (e.name || '') + ' ' + (e.message || e)); }
+                if (window.__tts && native()) {
+                    try {
+                        const l = await window.__tts.getSupportedLanguages();
+                        const ar = (l.languages || []).filter(x => /^ar/i.test(x));
+                        log(ar.length ? '✅ لغات عربية متاحة: ' + ar.slice(0, 4).join(' ') : '❌ لا يوجد صوت عربي مثبّت في الهاتف');
+                    } catch (e) { log('❌ قائمة اللغات: ' + ((e && e.message) || e)); }
+                    try { await window.__tts.speak({ text: 'الركعة الأولى', lang: 'ar-SA', rate: 0.9, volume: 1.0 }); log('✅ النطق: انتهى'); }
+                    catch (e) { log('❌ النطق: ' + ((e && e.message) || e)); }
+                } else {
+                    log('النطق: ' + (window.speechSynthesis ? 'speechSynthesis متاح' : '❌ مكتبة النطق غير موجودة'));
+                }
+                try {
+                    if (hap && native()) { await hap.vibrate({ duration: 400 }); log('✅ الاهتزاز الأصلي: تم'); }
+                    else log('الاهتزاز: ' + (navigator.vibrate ? (navigator.vibrate(400) ? 'تم' : 'فشل') : 'غير مدعوم'));
+                } catch (e) { log('❌ الاهتزاز: ' + ((e && e.message) || e)); }
+                showToast('اختبار الإشعار المرئي');
+                log('✅ الإشعار المرئي: أُرسل');
+                log('نموذج التتبع: ' + (typeof Pose !== 'undefined' ? 'المكتبة محمّلة' : '❌ المكتبة غير محمّلة') + ' | جاهز: ' + (state.modelLoaded ? 'نعم' : 'لا') + ' | الكاميرا: ' + (state.cameraActive ? 'تعمل' : 'متوقفة'));
+            };
+        })();
     </script>
 </body>
 </html>
