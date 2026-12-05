@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>عداد ركعات الصلاة الذكي بالكاميرا</title>
+    <!-- تحميل مكتبة Tailwind CSS للتصميم المتجاوب -->
+    <link rel="stylesheet" href="tailwind.css"><link rel="stylesheet" href="fonts.css">
+    <!-- تحميل خط Cairo / Tajawal العربي الأنيق -->
+    <!-- تحميل مكتبات MediaPipe Pose لتتبع وضعيات الجسم محلياً -->
+    <script src="mp/pose.js"></script>
+    <script src="mp/drawing_utils.js"></script>
+
+    
+
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* تأثير عكس الفيديو والكانفاس عند تفعيل وضع المرآة */
+        .mirror-view {
+            transform: scaleX(-1);
+        }
+
+        /* حركة نبض هادئة للمؤشرات النشطة */
+        @keyframes softPulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.75; transform: scale(1.03); }
+        }
+        .animate-soft-pulse {
+            animation: softPulse 2.5s infinite ease-in-out;
+        }
+
+        /* تخصيص شريط التمرير */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.2);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(16, 185, 129, 0.4);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col transition-colors duration-300">
+
+    <!-- شريط التنبيه العلوي للخصوصية -->
+    <div class="bg-emerald-950/80 border-b border-emerald-800/50 px-4 py-2 text-center text-xs sm:text-sm text-emerald-200 flex items-center justify-center gap-2">
+        <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+        </svg>
+        <span>خصوصيتك محفوظة 100%: تتم معالجة صورة الكاميرا محلياً داخل متصفحك ولا يتم تسجيل أو إرسال أي بيانات لأي خادم.</span>
+    </div>
+
+    <!-- الهيدر الرئيسي -->
+    <header class="max-w-7xl w-full mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80">
+        <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-900/40">
+                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-lg sm:text-xl font-bold text-white tracking-tight">مُعين الصلاة الذكي · v2</h1>
+                <p class="text-xs text-slate-400">حساب الركعات والسجدات بالرؤية الحاسوبية</p>
+            </div>
+        </div>
+
+        <!-- أزرار التحكم السريعة في الهيدر -->
+        <div class="flex items-center gap-2">
+            <button id="toggleSoundBtn" title="تفعيل/كتم التنبيه الصوتي" class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-emerald-400 transition flex items-center gap-1.5 text-xs font-semibold">
+                <svg id="soundOnIcon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path>
+                </svg>
+                <svg id="soundOffIcon" class="w-5 h-5 hidden text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path>
+                </svg>
+                <span class="hidden sm:inline" id="soundStatusText">الصوت مفعل</span>
+            </button>
+
+            <button id="toggleThemeBtn" title="تبديل الإضاءة" class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- صندوق الإشعارات العائم (بديل alert) -->
+    <div id="toastBanner" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden max-w-md w-[90%] bg-slate-900/95 border border-emerald-500/50 text-white px-4 py-3 rounded-2xl shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 transition-all">
+        <div class="flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+            <p id="toastMessage" class="text-sm font-medium"></p>
+        </div>
+        <button onclick="hideToast()" class="text-slate-400 hover:text-white text-xs px-2 py-1">إغلاق</button>
+    </div>
+
+    <!-- المحتوى الرئيسي -->
+    <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- العمود الأيمن: الكاميرا ومنطقة العرض والتتبع (7 أعمدة على الشاشات الكبيرة) -->
+        <section class="lg:col-span-7 flex flex-col gap-4">
+            <!-- إطار الفيديو والكانفاس -->
+            <div class="relative w-full aspect-video bg-slate-900 rounded-3xl overflow-hidden border border-slate-800 shadow-2xl flex items-center justify-center">
+                
+                <!-- عنصر الفيديو (مخفي بصرياً أو خلف الكانفاس) -->
+                <video id="inputVideo" class="absolute inset-0 w-full h-full object-cover mirror-view" playsinline muted></video>
+                
+                <!-- كانفاس رسم الهيكل العظمي والبيانات -->
+                <canvas id="outputCanvas" class="absolute inset-0 w-full h-full object-cover mirror-view"></canvas>
+
+                <!-- شاشة البداية قبل تشغيل الكاميرا -->
+                <div id="cameraPlaceholder" class="relative z-10 flex flex-col items-center justify-center text-center p-6 max-w-md">
+                    <div class="w-16 h-16 rounded-full bg-slate-800/90 border border-slate-700 flex items-center justify-center mb-4 text-emerald-400">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                        </svg>
+                    </div>
+                    <h2 class="text-lg font-bold text-white mb-1">الكاميرا متوقفة حالياً</h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mb-5 leading-relaxed">
+                        ضع الهاتف بزاوية جانبية تُظهر كامل الجسم (من الرأس للقدمين) ثم اضغط على تشغيل الكاميرا، أو استخدم <span class="text-emerald-400 font-semibold">وضع المحاكاة</span> بالأسفل للتجربة الفورية.
+                    </p>
+                    <button id="startCameraHeroBtn" class="px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-sm shadow-lg shadow-emerald-900/50 transition flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                        <span>تشغيل الكاميرا والبدء</span>
+                    </button>
+                </div>
+
+                <!-- مؤشر تحميل نموذج الذكاء الاصطناعي -->
+                <div id="modelLoadingOverlay" class="hidden absolute inset-0 z-20 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center">
+                    <div class="w-12 h-12 border-4 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin mb-3"></div>
+                    <p class="text-sm font-bold text-white">جاري تهيئة نموذج تتبع الوضعيات...</p>
+                    <p class="text-xs text-slate-400 mt-1">يتم التحميل مرة واحدة فقط ويعمل محلياً</p>
+                </div>
+
+                <!-- شارات الحالة العلوية فوق الفيديو -->
+                <div class="absolute top-3 right-3 left-3 z-10 flex items-center justify-between pointer-events-none">
+                    <div class="flex items-center gap-2 bg-slate-950/75 backdrop-blur-md border border-slate-800/80 px-3 py-1.5 rounded-xl">
+                        <span id="liveDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+                        <span id="cameraStatusBadge" class="text-xs font-semibold text-slate-300">غير متصل</span>
+                    </div>
+
+                    <div id="poseConfidenceBadge" class="hidden bg-slate-950/75 backdrop-blur-md border border-slate-800/80 px-3 py-1.5 rounded-xl text-xs font-semibold text-emerald-400">
+                        الوضعية: <span id="overlayPoseText">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- شريط أدوات التحكم بالكاميرا -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="toggleCameraBtn" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm transition flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                        </svg>
+                        <span id="toggleCameraText">تشغيل الكاميرا</span>
+                    </button>
+
+                    <button id="switchCameraBtn" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm transition flex items-center gap-1.5 disabled:opacity-40" disabled>
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                        </svg>
+                        <span>تبديل الكاميرا</span>
+                    </button>
+
+                    <button id="mirrorBtn" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-semibold text-xs sm:text-sm transition flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
+                        </svg>
+                        <span>مرآة: مفعلة</span>
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer bg-slate-800/70 px-3 py-2 rounded-xl">
+                        <input type="checkbox" id="showSkeletonCheck" checked class="accent-emerald-500 w-4 h-4 rounded">
+                        <span>إظهار الهيكل العظمي</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- وضع المحاكاة والتجربة بدون كاميرا -->
+            <div class="bg-slate-900/70 border border-slate-800/90 rounded-2xl p-4">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg">وضع المحاكاة</span>
+                        <h3 class="text-sm font-bold text-slate-200">تجربة منطق العدّ يدوياً (بدون كاميرا)</h3>
+                    </div>
+                    <span class="text-[11px] text-slate-400 hidden sm:inline">اضغط الحركات بالترتيب لاختبار العدّ</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <button onclick="simulatePose('STANDING')" class="sim-btn p-3 rounded-xl bg-slate-800 hover:bg-emerald-900/40 border border-slate-700 hover:border-emerald-500/50 text-center transition active:scale-95">
+                        <div class="text-lg mb-0.5">🧍</div>
+                        <div class="text-xs font-bold text-white">1. قيام</div>
+                    </button>
+                    <button onclick="simulatePose('RUKOO')" class="sim-btn p-3 rounded-xl bg-slate-800 hover:bg-emerald-900/40 border border-slate-700 hover:border-emerald-500/50 text-center transition active:scale-95">
+                        <div class="text-lg mb-0.5">🙇</div>
+                        <div class="text-xs font-bold text-white">2. ركوع</div>
+                    </button>
+                    <button onclick="simulatePose('SUJOOD')" class="sim-btn p-3 rounded-xl bg-slate-800 hover:bg-emerald-900/40 border border-slate-700 hover:border-emerald-500/50 text-center transition active:scale-95">
+                        <div class="text-lg mb-0.5">🧎</div>
+                        <div class="text-xs font-bold text-white">3. سجود</div>
+                    </button>
+                    <button onclick="simulatePose('SITTING')" class="sim-btn p-3 rounded-xl bg-slate-800 hover:bg-emerald-900/40 border border-slate-700 hover:border-emerald-500/50 text-center transition active:scale-95">
+                        <div class="text-lg mb-0.5">🧘</div>
+                        <div class="text-xs font-bold text-white">4. جلوس / تشهد</div>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- العمود الأيسر: لوحة العدادات وحالة الصلاة والإعدادات (5 أعمدة) -->
+        <section class="lg:col-span-5 flex flex-col gap-4">
+
+            <!-- بطاقة عداد الركعات الرئيسية -->
+            <div class="bg-gradient-to-b from-slate-900 to-slate-900/80 border border-slate-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+                <!-- زخرفة خفيفة في الخلفية -->
+                <div class="absolute -top-16 -left-16 w-40 h-40 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none"></div>
+
+                <div class="flex items-center justify-between mb-4">
+                    <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 bg-emerald-950/80 border border-emerald-800/60 px-3 py-1 rounded-full">
+                        الركعات المكتملة
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="adjustRakah(-1)" title="إنقاص ركعة" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-center transition active:scale-90">-</button>
+                        <button onclick="adjustRakah(1)" title="زيادة ركعة" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-center transition active:scale-90">+</button>
+                        <button onclick="resetPrayer()" title="إعادة ضبط الصلاة" class="px-3 h-8 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/50 text-rose-300 text-xs font-bold transition active:scale-95 mr-1">
+                            إعادة ضبط
+                        </button>
+                    </div>
+                </div>
+
+                <!-- الرقم الكبير للركعات -->
+                <div class="flex items-baseline justify-center gap-3 my-2">
+                    <span id="rakahCountDisplay" class="text-7xl sm:text-8xl font-extrabold text-white tabular-nums tracking-tight">0</span>
+                    <span id="targetRakahSuffix" class="text-2xl font-bold text-slate-500">/ 4</span>
+                </div>
+
+                <!-- شريط التقدم للركعات -->
+                <div id="progressBarContainer" class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden mt-4 mb-5">
+                    <div id="rakahProgressBar" class="h-full bg-gradient-to-l from-emerald-400 to-teal-600 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+
+                <!-- شبكة التفاصيل الفرعية: السجدات + الوضعية الحالية -->
+                <div class="grid grid-cols-2 gap-3">
+                    <!-- عداد السجدات في الركعة الحالية -->
+                    <div class="bg-slate-950/70 border border-slate-800/90 rounded-2xl p-3.5 text-center">
+                        <span class="text-xs text-slate-400 block mb-1">سجدات الركعة الحالية</span>
+                        <div class="flex items-center justify-center gap-2">
+                            <span id="sujoodCountDisplay" class="text-2xl font-extrabold text-emerald-400">0</span>
+                            <span class="text-sm text-slate-500 font-bold">/ 2</span>
+                        </div>
+                        <div class="flex justify-center gap-1.5 mt-2">
+                            <span id="sujoodDot1" class="w-6 h-1.5 rounded-full bg-slate-800 transition-colors"></span>
+                            <span id="sujoodDot2" class="w-6 h-1.5 rounded-full bg-slate-800 transition-colors"></span>
+                        </div>
+                    </div>
+
+                    <!-- الوضعية المكتشفة حالياً -->
+                    <div class="bg-slate-950/70 border border-slate-800/90 rounded-2xl p-3.5 text-center flex flex-col justify-center">
+                        <span class="text-xs text-slate-400 block mb-1">الوضعية الحالية</span>
+                        <span id="currentPoseLabel" class="text-lg font-extrabold text-amber-300">بانتظار البدء</span>
+                        <span id="stateMachineStepLabel" class="text-[11px] text-slate-400 mt-1 truncate">المرحلة: الاستعداد</span>
+                    </div>
+                </div>
+
+                <!-- مؤشر التسلسل البصري للركعة -->
+                <div class="mt-4 pt-4 border-t border-slate-800/80">
+                    <div class="flex items-center justify-between text-[11px] text-slate-400 mb-2">
+                        <span>تسلسل الركعة الحالية:</span>
+                        <span id="rukooStatusText" class="text-slate-400">الركوع: لم يتم</span>
+                    </div>
+                    <div class="grid grid-cols-5 gap-1.5 text-center text-[11px] font-bold">
+                        <div id="step-standing" class="py-1.5 px-1 rounded-lg bg-slate-800/80 text-slate-400 border border-transparent transition">قيام</div>
+                        <div id="step-rukoo" class="py-1.5 px-1 rounded-lg bg-slate-800/80 text-slate-400 border border-transparent transition">ركوع</div>
+                        <div id="step-sujood1" class="py-1.5 px-1 rounded-lg bg-slate-800/80 text-slate-400 border border-transparent transition">سجدة 1</div>
+                        <div id="step-sitting" class="py-1.5 px-1 rounded-lg bg-slate-800/80 text-slate-400 border border-transparent transition">جلوس</div>
+                        <div id="step-sujood2" class="py-1.5 px-1 rounded-lg bg-slate-800/80 text-slate-400 border border-transparent transition">سجدة 2</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- بطاقة إعدادات الصلاة -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 flex flex-col gap-4">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                    <span>إعدادات الصلاة والتنبيهات</span>
+                </h3>
+
+                <!-- اختيار عدد الركعات المستهدف -->
+                <div>
+                    <label class="text-xs text-slate-400 block mb-2">عدد الركعات المستهدف:</label>
+                    <div class="grid grid-cols-4 gap-2" id="targetButtonsGroup">
+                        <button onclick="setTargetRakah(2)" data-target="2" class="target-btn py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 hover:border-emerald-500/50 transition">2 (فجر/سنة)</button>
+                        <button onclick="setTargetRakah(3)" data-target="3" class="target-btn py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 hover:border-emerald-500/50 transition">3 (مغرب)</button>
+                        <button onclick="setTargetRakah(4)" data-target="4" class="target-btn py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-xs font-bold text-emerald-300 transition">4 (فرض)</button>
+                        <button onclick="setTargetRakah(0)" data-target="0" class="target-btn py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 hover:border-emerald-500/50 transition">عد مفتوح</button>
+                    </div>
+                </div>
+
+                <!-- خيارات التنبيه -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <label class="flex items-center justify-between bg-slate-950/60 border border-slate-800 px-3.5 py-2.5 rounded-xl cursor-pointer">
+                        <span class="text-xs font-semibold text-slate-300">نطق رقم الركعة صوتياً</span>
+                        <input type="checkbox" id="voiceAnnouncementCheck" checked class="accent-emerald-500 w-4 h-4 rounded">
+                    </label>
+                    <label class="flex items-center justify-between bg-slate-950/60 border border-slate-800 px-3.5 py-2.5 rounded-xl cursor-pointer">
+                        <span class="text-xs font-semibold text-slate-300">نغمة تنبيه هادئة</span>
+                        <input type="checkbox" id="chimeOnRakahCheck" checked class="accent-emerald-500 w-4 h-4 rounded">
+                    </label>
+                    <label class="flex items-center justify-between bg-slate-950/60 border border-slate-800 px-3.5 py-2.5 rounded-xl cursor-pointer">
+                        <span class="text-xs font-semibold text-slate-300">اهتزاز الجهاز (للهواتف)</span>
+                        <input type="checkbox" id="vibrateCheck" checked class="accent-emerald-500 w-4 h-4 rounded">
+                    </label>
+                    <button type="button" onclick="testArabicVoice()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-xs font-bold px-3.5 py-2.5 rounded-xl transition active:scale-95 flex items-center justify-center gap-1.5">
+                        <span>🔊 تجربة الصوت</span>
+                    </button>
+                </div>
+
+                <!-- إرشادات سريعة للحصول على أفضل دقة -->
+                <div class="bg-slate-950/50 border border-slate-800/80 rounded-2xl p-3 text-[11px] text-slate-400 leading-relaxed">
+                    <strong class="text-slate-200 block mb-1">💡 نصائح لأعلى دقة في التتبع:</strong>
+                    <ul class="list-disc list-inside space-y-0.5">
+                        <li>ضع الهاتف على بعد 1.5 إلى 2.5 متر بزاوية جانبية واضحة.</li>
+                        <li>تأكد من وجود إضاءة جيدة وخلفية خالية من حركة أشخاص آخرين.</li>
+                        <li>يُحتسب تمام الركعة فور الانتهاء من السجدة الثانية والعودة للقيام أو الجلوس للتشهد.</li>
+                    </ul>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. الحالة العامة للتطبيق (Application State)
+         * ============================================================================
+         */
+        const state = {
+            // إعدادات الكاميرا
+            cameraActive: false,
+            facingMode: 'user', // 'user' للأمامية أو 'environment' للخلفية
+            isMirrored: true,
+            showSkeleton: true,
+            stream: null,
+            poseModel: null,
+            modelLoaded: false,
+            modelLoading: false,
+            modelFailed: false,
+            animationFrameId: null,
+            prevFrameData: null,
+
+            // إعدادات الصلاة والعدّ
+            rakahCount: 0,
+            targetRakah: 4, // 0 تعني عد مفتوح
+            sujoodInCurrentRakah: 0,
+            soundEnabled: true,
+
+            // متغيرات آلة الحالة والتتبع
+            prayerPhase: 'IDLE',
+            rukooCompleted: false,
+            confirmedPose: 'UNKNOWN',
+            rawPoseHistory: [],
+            HISTORY_SIZE: 6,
+            finalTashahhudTimer: null
+        };
+
+        /**
+         * ============================================================================
+         * 2. مراجع عناصر الواجهة (DOM Elements)
+         * ============================================================================
+         */
+        const videoEl = document.getElementById('inputVideo');
+        const canvasEl = document.getElementById('outputCanvas');
+        const canvasCtx = canvasEl.getContext('2d');
+        const cameraPlaceholder = document.getElementById('cameraPlaceholder');
+        const modelLoadingOverlay = document.getElementById('modelLoadingOverlay');
+        const poseConfidenceBadge = document.getElementById('poseConfidenceBadge');
+        const overlayPoseText = document.getElementById('overlayPoseText');
+        const liveDot = document.getElementById('liveDot');
+        const cameraStatusBadge = document.getElementById('cameraStatusBadge');
+        const toggleCameraBtn = document.getElementById('toggleCameraBtn');
+        const toggleCameraText = document.getElementById('toggleCameraText');
+        const startCameraHeroBtn = document.getElementById('startCameraHeroBtn');
+        const switchCameraBtn = document.getElementById('switchCameraBtn');
+        const mirrorBtn = document.getElementById('mirrorBtn');
+        const showSkeletonCheck = document.getElementById('showSkeletonCheck');
+
+        const rakahCountDisplay = document.getElementById('rakahCountDisplay');
+        const targetRakahSuffix = document.getElementById('targetRakahSuffix');
+        const rakahProgressBar = document.getElementById('rakahProgressBar');
+        const sujoodCountDisplay = document.getElementById('sujoodCountDisplay');
+        const sujoodDot1 = document.getElementById('sujoodDot1');
+        const sujoodDot2 = document.getElementById('sujoodDot2');
+        const currentPoseLabel = document.getElementById('currentPoseLabel');
+        const stateMachineStepLabel = document.getElementById('stateMachineStepLabel');
+        const rukooStatusText = document.getElementById('rukooStatusText');
+
+        /**
+         * ============================================================================
+         * 3. نظام النطق الصوتي العربي والتنبيهات (Web Speech API + Web Audio API)
+         * ============================================================================
+         */
+        let audioCtx = null;
+
+        // تحويل رقم الركعة إلى صيغة عربية واضحة للنطق
+        function getArabicRakahOrdinal(num) {
+            const ordinals = {
+                1: 'الركعة الأولى',
+                2: 'الركعة الثانية',
+                3: 'الركعة الثالثة',
+                4: 'الركعة الرابعة',
+                5: 'الركعة الخامسة',
+                6: 'الركعة السادسة',
+                7: 'الركعة السابعة',
+                8: 'الركعة الثامنة',
+                9: 'الركعة التاسعة',
+                10: 'الركعة العاشرة',
+                11: 'الركعة الحادية عشرة',
+                12: 'الركعة الثانية عشرة'
+            };
+            return ordinals[num] || `الركعة رقم ${num}`;
+        }
+
+        // نطق النص بالعربية عبر Web Speech API
+        function speakArabic(text) {
+            if (!state.soundEnabled) return;
+            const voiceCheck = document.getElementById('voiceAnnouncementCheck');
+            if (voiceCheck && !voiceCheck.checked) return;
+
+            if (!('speechSynthesis' in window)) {
+                console.warn('المتصفح لا يدعم النطق الصوتي speechSynthesis');
+                return;
+            }
+
+            try {
+                // إيقاف أي نطق سابق غير مكتمل لمنع التداخل
+                window.speechSynthesis.cancel();
+
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'ar-SA';
+                utterance.rate = 0.95; // سرعة واضحة ومعتدلة
+                utterance.pitch = 1.0;
+                utterance.volume = 1.0;
+
+                // محاولة اختيار صوت عربي متاح على الجهاز
+                const voices = window.speechSynthesis.getVoices();
+                const arabicVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
+                if (arabicVoice) {
+                    utterance.voice = arabicVoice;
+                }
+
+                window.speechSynthesis.speak(utterance);
+            } catch (e) {
+                console.warn('تعذر تشغيل النطق الصوتي:', e);
+            }
+        }
+
+        function testArabicVoice() {
+            if (!state.soundEnabled) {
+                showToast('يرجى تفعيل الصوت من الأعلى أولاً.');
+                return;
+            }
+            playGentleChime('rakah');
+            setTimeout(() => {
+                speakArabic('الركعة الأولى');
+            }, 250);
+            showToast('جاري تجربة النطق الصوتي: الركعة الأولى');
+        }
+
+        // تحميل قائمة الأصوات مسبقاً لبعض متصفحات الهواتف
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.onvoiceschanged = () => {
+                window.speechSynthesis.getVoices();
+            };
+        }
+
+        function playGentleChime(type = 'rakah') {
+            if (!state.soundEnabled) return;
+            const chimeEnabled = document.getElementById('chimeOnRakahCheck').checked;
+            if (!chimeEnabled) return;
+
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                osc.type = 'sine';
+                if (type === 'complete') {
+                    // نغمة مزدوجة هادئة عند إتمام كامل الصلاة
+                    osc.frequency.setValueAtTime(528, now); // تردد مريح للأذن
+                    osc.frequency.setValueAtTime(660, now + 0.18);
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.exponentialRampToValueAtTime(0.15, now + 0.05);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.7);
+                } else {
+                    // نغمة خفيفة جداً عند إتمام ركعة واحدة
+                    osc.frequency.setValueAtTime(440, now);
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.exponentialRampToValueAtTime(0.1, now + 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.4);
+                }
+            } catch (e) {
+                console.warn('تعذر تشغيل الصوت:', e);
+            }
+        }
+
+        function triggerVibration(pattern = [80]) {
+            const vibEnabled = document.getElementById('vibrateCheck').checked;
+            if (vibEnabled && navigator.vibrate) {
+                navigator.vibrate(pattern);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 4. نظام الإشعارات البصرية (Toast Banner)
+         * ============================================================================
+         */
+        let toastTimeout = null;
+        function showToast(msg) {
+            const banner = document.getElementById('toastBanner');
+            const text = document.getElementById('toastMessage');
+            text.textContent = msg;
+            banner.classList.remove('hidden');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                banner.classList.add('hidden');
+            }, 4000);
+        }
+
+        function hideToast() {
+            document.getElementById('toastBanner').classList.add('hidden');
+        }
+
+        /**
+         * ============================================================================
+         * 5. تهيئة نموذج MediaPipe Pose بشكل غير متزامن (لا يعطّل فتح الكاميرا)
+         * ============================================================================
+         */
+        async function initPoseModelInBackground() {
+            if (state.modelLoaded || state.modelLoading) return;
+            if (typeof Pose === 'undefined') {
+                state.modelFailed = true;
+                overlayPoseText.textContent = 'وضع التتبع الخفيف';
+                return;
+            }
+
+            state.modelLoading = true;
+            overlayPoseText.textContent = 'جاري تحميل التتبع...';
+
+            try {
+                const model = new Pose({
+                    locateFile: (file) => {
+                        return `mp/${file}`;
+                    }
+                });
+
+                model.setOptions({
+                    modelComplexity: 0, // أخف وأسرع على الهواتف
+                    smoothLandmarks: true,
+                    enableSegmentation: false,
+                    smoothSegmentation: false,
+                    minDetectionConfidence: 0.5,
+                    minTrackingConfidence: 0.5
+                });
+
+                model.onResults(onPoseResults);
+
+                // مهلة زمنية 12 ثانية حتى لا يبقى التحميل معلقاً على الشبكات البطيئة
+                const initPromise = model.initialize();
+                const timeoutPromise = new Promise((_, reject) =>
+                    setTimeout(() => reject(new Error('انتهت مهلة تحميل النموذج')), 12000)
+                );
+
+                await Promise.race([initPromise, timeoutPromise]);
+
+                state.poseModel = model;
+                state.modelLoaded = true;
+                state.modelFailed = false;
+                overlayPoseText.textContent = 'التتبع الذكي جاهز';
+            } catch (error) {
+                console.warn('تعذر تحميل نموذج MediaPipe، سيتم استخدام الرصد الخفيف:', error);
+                state.modelFailed = true;
+                overlayPoseText.textContent = 'وضع الرصد الخفيف';
+                showToast('الشبكة بطيئة: تم تفعيل وضع الكاميرا المباشر مع الرصد الخفيف.');
+            } finally {
+                state.modelLoading = false;
+                modelLoadingOverlay.classList.add('hidden');
+            }
+        }
+
+        /**
+         * حساب الزاوية بالدرجات بين ثلاث نقاط (A - B - C) حيث B هي رأس الزاوية
+         */
+        function calculateAngle(a, b, c) {
+            const radians = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+            let angle = Math.abs((radians * 180.0) / Math.PI);
+            if (angle > 180.0) {
+                angle = 360.0 - angle;
+            }
+            return angle;
+        }
+
+        /**
+         * تصنيف وضعية المصلي من خلال نقاط المفاصل (Landmarks)
+         * نظام الإحداثيات في MediaPipe: y=0 في أعلى الصورة، y=1 في أسفل الصورة
+         */
+        function classifyPrayerPose(landmarks) {
+            // اختيار الجانب الأكثر وضوحاً (الأيمن أو الأيسر)
+            const leftVisibility = (landmarks[11].visibility + landmarks[23].visibility + landmarks[25].visibility) / 3;
+            const rightVisibility = (landmarks[12].visibility + landmarks[24].visibility + landmarks[26].visibility) / 3;
+
+            const isLeft = leftVisibility > rightVisibility;
+            const nose = landmarks[0];
+            const shoulder = isLeft ? landmarks[11] : landmarks[12];
+            const hip = isLeft ? landmarks[23] : landmarks[24];
+            const knee = isLeft ? landmarks[25] : landmarks[26];
+            const ankle = isLeft ? landmarks[27] : landmarks[28];
+
+            // التحقق من أن النقاط الأساسية مرئية بوضوح كافٍ
+            if (shoulder.visibility < 0.45 || hip.visibility < 0.45) {
+                return 'UNKNOWN';
+            }
+
+            // حساب زاوية الجذع (الكتف - الورك - الركبة)
+            const hipAngle = calculateAngle(shoulder, hip, knee);
+            // حساب زاوية الركبة (الورك - الركبة - الكاحل)
+            const kneeAngle = calculateAngle(hip, knee, ankle);
+
+            // الفروقات الرأسية (تذكر أن الأسفل قيمته أكبر في المحور Y)
+            const shoulderToHipY = hip.y - shoulder.y; // موجب كبير في القيام، قريب من الصفر في الركوع، سالب أو صغير جداً في السجود
+            const noseToKneeY = knee.y - nose.y;
+
+            // 1. اكتشاف السجود (SUJOOD):
+            // الرأس والكتف منخفضان جداً بمستوى الركبة أو أسفل منها، والركبة مثنية
+            if (nose.y > hip.y - 0.05 && noseToKneeY < 0.18 && kneeAngle < 115) {
+                return 'SUJOOD';
+            }
+
+            // 2. اكتشاف الركوع (RUKOO):
+            // الجذع منحنٍ بزاوية تقارب 70 إلى 125 درجة، والساقان مستقيمتان نسبياً (زاوية الركبة > 140)
+            if (hipAngle >= 65 && hipAngle <= 130 && kneeAngle > 135 && Math.abs(shoulderToHipY) < 0.22) {
+                return 'RUKOO';
+            }
+
+            // 3. اكتشاف الجلوس / التشهد (SITTING):
+            // الجذع معتدل عمودياً (الكتف أعلى من الورك)، ولكن الركبتان مثنيتان بشدة (زاوية الركبة < 110) ومستوى الورك منخفض قرب الركبة
+            if (shoulderToHipY > 0.12 && kneeAngle < 110 && Math.abs(hip.y - knee.y) < 0.16) {
+                return 'SITTING';
+            }
+
+            // 4. اكتشاف القيام (STANDING):
+            // الجسم مستقيم عمودياً، زاوية الورك > 150 وزاوية الركبة > 150
+            if (hipAngle > 145 && kneeAngle > 145 && shoulderToHipY > 0.18) {
+                return 'STANDING';
+            }
+
+            return 'TRANSITION';
+        }
+
+        /**
+         * معالجة نتائج كل إطار فيديو من MediaPipe
+         */
+        function onPoseResults(results) {
+            if (!state.cameraActive) return;
+
+            // ضبط أبعاد الكانفاس لتطابق أبعاد الفيديو
+            if (canvasEl.width !== videoEl.videoWidth || canvasEl.height !== videoEl.videoHeight) {
+                canvasEl.width = videoEl.videoWidth || 640;
+                canvasEl.height = videoEl.videoHeight || 480;
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+
+            if (results.poseLandmarks) {
+                // رسم الهيكل العظمي فوق الفيديو إذا كان الخيار مفعلاً
+                if (state.showSkeleton) {
+                    drawConnectors(canvasCtx, results.poseLandmarks, POSE_CONNECTIONS, {
+                        color: 'rgba(16, 185, 129, 0.75)',
+                        lineWidth: 3
+                    });
+                    drawLandmarks(canvasCtx, results.poseLandmarks, {
+                        color: '#fbbf24',
+                        fillColor: '#059669',
+                        lineWidth: 1.5,
+                        radius: 4
+                    });
+                }
+
+                // تصنيف الوضعية الحالية
+                const detectedPose = classifyPrayerPose(results.poseLandmarks);
+                processDetectedPoseWithSmoothing(detectedPose);
+            } else {
+                overlayPoseText.textContent = 'لم يتم رصد الجسم';
+            }
+
+            canvasCtx.restore();
+        }
+
+        /**
+         * تنعيم القراءات (Smoothing) لضمان استقرار الوضعية لعدة إطارات قبل اعتمادها
+         */
+        function processDetectedPoseWithSmoothing(rawPose) {
+            if (rawPose === 'UNKNOWN' || rawPose === 'TRANSITION') return;
+
+            state.rawPoseHistory.push(rawPose);
+            if (state.rawPoseHistory.length > state.HISTORY_SIZE) {
+                state.rawPoseHistory.shift();
+            }
+
+            // التحقق من تطابق آخر N إطارات
+            const allMatch = state.rawPoseHistory.length === state.HISTORY_SIZE &&
+                             state.rawPoseHistory.every(p => p === rawPose);
+
+            if (allMatch && state.confirmedPose !== rawPose) {
+                state.confirmedPose = rawPose;
+                updatePrayerStateMachine(rawPose);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 6. آلة الحالة الذكية لحساب الركعات (Prayer State Machine)
+         * ============================================================================
+         */
+        const POSE_NAMES_AR = {
+            'STANDING': 'قيام',
+            'RUKOO': 'ركوع',
+            'SUJOOD': 'سجود',
+            'SITTING': 'جلوس / تشهد',
+            'UNKNOWN': 'غير محدد'
+        };
+
+        function updatePrayerStateMachine(pose) {
+            const poseArabic = POSE_NAMES_AR[pose] || pose;
+            currentPoseLabel.textContent = poseArabic;
+            overlayPoseText.textContent = poseArabic;
+
+            // إلغاء أي مؤقت تشهد نهائي إذا تغيرت الحركة
+            if (state.finalTashahhudTimer) {
+                clearTimeout(state.finalTashahhudTimer);
+                state.finalTashahhudTimer = null;
+            }
+
+            switch (pose) {
+                case 'STANDING':
+                    // إذا كان المصلي قد أتم السجدتين ثم عاد للقيام -> تُحتسب ركعة كاملة!
+                    if (state.prayerPhase === 'SUJOOD_2' || state.sujoodInCurrentRakah === 2) {
+                        completeOneRakah('القيام للركعة التالية');
+                        state.prayerPhase = 'STANDING';
+                    } else if (state.prayerPhase === 'IDLE' || state.prayerPhase === 'SITTING_FINAL') {
+                        state.prayerPhase = 'STANDING';
+                        stateMachineStepLabel.textContent = 'المرحلة: قيام (بداية الركعة)';
+                    } else if (state.prayerPhase === 'RUKOO') {
+                        state.prayerPhase = 'STANDING_AFTER_RUKOO';
+                        stateMachineStepLabel.textContent = 'المرحلة: اعتدال من الركوع';
+                    }
+                    break;
+
+                case 'RUKOO':
+                    // تسجيل الركوع إذا كان في حالة قيام أو بداية الصلاة
+                    if (state.prayerPhase === 'STANDING' || state.prayerPhase === 'IDLE') {
+                        state.prayerPhase = 'RUKOO';
+                        state.rukooCompleted = true;
+                        rukooStatusText.textContent = 'الركوع: تم ✓';
+                        rukooStatusText.className = 'text-emerald-400 font-bold';
+                        stateMachineStepLabel.textContent = 'المرحلة: راكع';
+                    }
+                    break;
+
+                case 'SUJOOD':
+                    // السجدة الأولى: تأتي بعد الركوع أو الاعتدال (أو حتى لو لم يُرصد الركوع بوضوح في زاوية صعبة)
+                    if (
+                        state.prayerPhase === 'STANDING_AFTER_RUKOO' ||
+                        state.prayerPhase === 'RUKOO' ||
+                        (state.prayerPhase === 'STANDING' && state.sujoodInCurrentRakah === 0)
+                    ) {
+                        state.prayerPhase = 'SUJOOD_1';
+                        state.sujoodInCurrentRakah = 1;
+                        stateMachineStepLabel.textContent = 'المرحلة: السجدة الأولى';
+                        updateSujoodUI();
+                    }
+                    // السجدة الثانية: تأتي بعد الجلوس بين السجدتين
+                    else if (state.prayerPhase === 'SITTING_BETWEEN' && state.sujoodInCurrentRakah === 1) {
+                        state.prayerPhase = 'SUJOOD_2';
+                        state.sujoodInCurrentRakah = 2;
+                        stateMachineStepLabel.textContent = 'المرحلة: السجدة الثانية';
+                        updateSujoodUI();
+                    }
+                    break;
+
+                case 'SITTING':
+                    // الجلوس بين السجدتين (بعد السجدة الأولى)
+                    if (state.prayerPhase === 'SUJOOD_1' && state.sujoodInCurrentRakah === 1) {
+                        state.prayerPhase = 'SITTING_BETWEEN';
+                        stateMachineStepLabel.textContent = 'المرحلة: الجلوس بين السجدتين';
+                    }
+                    // الجلوس للتشهد (بعد السجدة الثانية)
+                    else if (state.prayerPhase === 'SUJOOD_2' && state.sujoodInCurrentRakah === 2) {
+                        state.prayerPhase = 'SITTING_TASHAHHUD';
+                        stateMachineStepLabel.textContent = 'المرحلة: الجلوس للتشهد';
+
+                        // إذا كانت هذه هي الركعة الأخيرة المستهدفة (أو عد مفتوح)، نحتسب الركعة تلقائياً بعد الجلوس للتشهد
+                        const nextRakahNumber = state.rakahCount + 1;
+                        const isTargetReached = state.targetRakah > 0 && nextRakahNumber >= state.targetRakah;
+
+                        state.finalTashahhudTimer = setTimeout(() => {
+                            if (state.prayerPhase === 'SITTING_TASHAHHUD' && state.sujoodInCurrentRakah === 2) {
+                                completeOneRakah(isTargetReached ? 'إتمام الصلاة والتشهد' : 'التشهد الأوسط');
+                                state.prayerPhase = 'SITTING_FINAL';
+                            }
+                        }, isTargetReached ? 1500 : 3000);
+                    }
+                    break;
+            }
+
+            highlightStepIndicators();
+        }
+
+        /**
+         * إتمام ركعة واحدة وتحديث العدادات والتنبيهات الصوتية
+         */
+        function completeOneRakah(reasonText = '') {
+            state.rakahCount += 1;
+            state.sujoodInCurrentRakah = 0;
+            state.rukooCompleted = false;
+
+            const rakahNameAr = getArabicRakahOrdinal(state.rakahCount);
+
+            rukooStatusText.textContent = 'الركوع: لم يتم';
+            rukooStatusText.className = 'text-slate-400';
+            updateSujoodUI();
+            updateRakahUI();
+
+            // التحقق من الوصول للعدد المستهدف
+            if (state.targetRakah > 0 && state.rakahCount >= state.targetRakah) {
+                playGentleChime('complete');
+                triggerVibration([120, 80, 120]);
+                setTimeout(() => {
+                    speakArabic(`تمت ${rakahNameAr}، تقبل الله صلاتك`);
+                }, 300);
+                showToast(`تقبل الله طاعتك! أتممت ${rakahNameAr} (${reasonText}).`);
+                stateMachineStepLabel.textContent = 'اكتملت الركعات المستهدفة ✓';
+            } else {
+                playGentleChime('rakah');
+                triggerVibration([80]);
+                setTimeout(() => {
+                    speakArabic(`تمت ${rakahNameAr}`);
+                }, 220);
+                showToast(`تم احتساب ${rakahNameAr}`);
+                stateMachineStepLabel.textContent = `بدء ${getArabicRakahOrdinal(state.rakahCount + 1)}`;
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 7. تحديث واجهة المستخدم للعدادات والمؤشرات
+         * ============================================================================
+         */
+        function updateRakahUI() {
+            rakahCountDisplay.textContent = state.rakahCount;
+
+            if (state.targetRakah > 0) {
+                targetRakahSuffix.textContent = `/ ${state.targetRakah}`;
+                targetRakahSuffix.classList.remove('hidden');
+                const pct = Math.min(100, (state.rakahCount / state.targetRakah) * 100);
+                rakahProgressBar.style.width = `${pct}%`;
+            } else {
+                targetRakahSuffix.textContent = 'مفتوح';
+                rakahProgressBar.style.width = state.rakahCount > 0 ? '100%' : '0%';
+            }
+        }
+
+        function updateSujoodUI() {
+            sujoodCountDisplay.textContent = state.sujoodInCurrentRakah;
+            sujoodDot1.className = state.sujoodInCurrentRakah >= 1
+                ? 'w-6 h-1.5 rounded-full bg-emerald-400 transition-colors'
+                : 'w-6 h-1.5 rounded-full bg-slate-800 transition-colors';
+            sujoodDot2.className = state.sujoodInCurrentRakah >= 2
+                ? 'w-6 h-1.5 rounded-full bg-emerald-400 transition-colors'
+                : 'w-6 h-1.5 rounded-full bg-slate-800 transition-colors';
+        }
+
+        function highlightStepIndicators() {
+            const steps = {
+                'step-standing': state.prayerPhase === 'STANDING' || state.prayerPhase === 'STANDING_AFTER_RUKOO',
+                'step-rukoo': state.rukooCompleted,
+                'step-sujood1': state.sujoodInCurrentRakah >= 1,
+                'step-sitting': state.prayerPhase === 'SITTING_BETWEEN' || state.prayerPhase === 'SITTING_TASHAHHUD',
+                'step-sujood2': state.sujoodInCurrentRakah >= 2
+            };
+
+            for (const [id, isActive] of Object.entries(steps)) {
+                const el = document.getElementById(id);
+                if (isActive) {
+                    el.className = 'py-1.5 px-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition';
+                } else {
+                    el.className = 'py-1.5 px-1 rounded-lg bg-slate-800/80 text-slate-400 border border-transparent transition';
+                }
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 8. التحكم بالكاميرا عبر WebRTC (يعمل فوراً على الهواتف دون انتظار النموذج)
+         * ============================================================================
+         */
+        async function startCamera() {
+            try {
+                // تهيئة محرك النطق والصوت عند تفاعل المستخدم (مطلوب في متصفحات الهواتف)
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.getVoices();
+                }
+
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    showToast('متصفحك لا يدعم فتح الكاميرا هنا. افتح الصفحة في متصفح Chrome أو Safari.');
+                    return;
+                }
+
+                if (state.stream) {
+                    stopMediaTracks();
+                }
+
+                // قيود مرنة متوافقة مع جميع الهواتف
+                const constraints = {
+                    audio: false,
+                    video: {
+                        facingMode: state.facingMode,
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    }
+                };
+
+                try {
+                    state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+                } catch (e) {
+                    // محاولة احتياطية بأبسط إعدادات للكاميرا إذا فشل facingMode
+                    state.stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                }
+
+                videoEl.setAttribute('autoplay', '');
+                videoEl.setAttribute('muted', '');
+                videoEl.setAttribute('playsinline', '');
+                videoEl.srcObject = state.stream;
+
+                await new Promise((resolve) => {
+                    if (videoEl.readyState >= 2) {
+                        resolve();
+                    } else {
+                        videoEl.onloadedmetadata = () => resolve();
+                    }
+                });
+
+                await videoEl.play();
+
+                state.cameraActive = true;
+                cameraPlaceholder.classList.add('hidden');
+                modelLoadingOverlay.classList.add('hidden');
+                poseConfidenceBadge.classList.remove('hidden');
+                switchCameraBtn.disabled = false;
+
+                // تحديث شارات الحالة
+                liveDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping';
+                cameraStatusBadge.textContent = 'الكاميرا نشطة (محلي)';
+                cameraStatusBadge.className = 'text-xs font-semibold text-emerald-300';
+                toggleCameraText.textContent = 'إيقاف الكاميرا';
+                toggleCameraBtn.classList.replace('bg-emerald-600', 'bg-rose-600');
+                toggleCameraBtn.classList.replace('hover:bg-emerald-500', 'hover:bg-rose-500');
+
+                // بدء حلقة معالجة الإطارات فوراً
+                processVideoFrame();
+                showToast('تم تشغيل الكاميرا بنجاح.');
+
+                // تحميل نموذج MediaPipe في الخلفية دون تعطيل الكاميرا
+                initPoseModelInBackground();
+
+            } catch (err) {
+                console.error('فشل الوصول إلى الكاميرا:', err);
+                modelLoadingOverlay.classList.add('hidden');
+                showToast('تعذر فتح الكاميرا: تأكد من فتح الصفحة في المتصفح ومنح إذن الكاميرا.');
+            }
+        }
+
+        function stopMediaTracks() {
+            if (state.stream) {
+                state.stream.getTracks().forEach(track => track.stop());
+                state.stream = null;
+            }
+        }
+
+        function stopCamera() {
+            state.cameraActive = false;
+            if (state.animationFrameId) {
+                cancelAnimationFrame(state.animationFrameId);
+                state.animationFrameId = null;
+            }
+            stopMediaTracks();
+            videoEl.srcObject = null;
+            canvasCtx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+
+            cameraPlaceholder.classList.remove('hidden');
+            poseConfidenceBadge.classList.add('hidden');
+            switchCameraBtn.disabled = true;
+
+            liveDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500';
+            cameraStatusBadge.textContent = 'غير متصل';
+            cameraStatusBadge.className = 'text-xs font-semibold text-slate-300';
+            toggleCameraText.textContent = 'تشغيل الكاميرا';
+            toggleCameraBtn.classList.replace('bg-rose-600', 'bg-emerald-600');
+            toggleCameraBtn.classList.replace('hover:bg-rose-500', 'hover:bg-emerald-500');
+        }
+
+        async function processVideoFrame() {
+            if (!state.cameraActive) return;
+
+            if (videoEl.readyState >= 2) {
+                if (state.modelLoaded && state.poseModel) {
+                    try {
+                        await state.poseModel.send({ image: videoEl });
+                    } catch (e) {
+                        // تجاهل أخطاء الإطار الفردي العابرة
+                    }
+                } else {
+                    // رسم إرشادي خفيف على الكانفاس أثناء تحميل النموذج أو في وضع الرصد الخفيف
+                    if (canvasEl.width !== videoEl.videoWidth || canvasEl.height !== videoEl.videoHeight) {
+                        canvasEl.width = videoEl.videoWidth || 640;
+                        canvasEl.height = videoEl.videoHeight || 480;
+                    }
+                    canvasCtx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+                }
+            }
+
+            state.animationFrameId = requestAnimationFrame(processVideoFrame);
+        }
+
+        /**
+         * ============================================================================
+         * 9. دوال التفاعل اليدوي والمحاكاة والإعدادات
+         * ============================================================================
+         */
+        function simulatePose(pose) {
+            state.confirmedPose = pose;
+            updatePrayerStateMachine(pose);
+        }
+
+        function setTargetRakah(num) {
+            state.targetRakah = num;
+            updateRakahUI();
+
+            // تحديث مظهر الأزرار
+            document.querySelectorAll('.target-btn').forEach(btn => {
+                const btnTarget = parseInt(btn.getAttribute('data-target'), 10);
+                if (btnTarget === num) {
+                    btn.className = 'target-btn py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-xs font-bold text-emerald-300 transition';
+                } else {
+                    btn.className = 'target-btn py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 hover:border-emerald-500/50 transition';
+                }
+            });
+        }
+
+        function adjustRakah(delta) {
+            state.rakahCount = Math.max(0, state.rakahCount + delta);
+            updateRakahUI();
+        }
+
+        function resetPrayer() {
+            if (state.finalTashahhudTimer) {
+                clearTimeout(state.finalTashahhudTimer);
+                state.finalTashahhudTimer = null;
+            }
+            state.rakahCount = 0;
+            state.sujoodInCurrentRakah = 0;
+            state.prayerPhase = 'IDLE';
+            state.rukooCompleted = false;
+            state.confirmedPose = 'UNKNOWN';
+            state.rawPoseHistory = [];
+
+            currentPoseLabel.textContent = 'بانتظار البدء';
+            stateMachineStepLabel.textContent = 'المرحلة: الاستعداد';
+            rukooStatusText.textContent = 'الركوع: لم يتم';
+            rukooStatusText.className = 'text-slate-400';
+
+            updateRakahUI();
+            updateSujoodUI();
+            highlightStepIndicators();
+            showToast('تمت إعادة ضبط العداد.');
+        }
+
+        // ربط مستمعي الأحداث للأزرار
+        toggleCameraBtn.addEventListener('click', () => {
+            if (state.cameraActive) {
+                stopCamera();
+            } else {
+                startCamera();
+            }
+        });
+
+        startCameraHeroBtn.addEventListener('click', startCamera);
+
+        switchCameraBtn.addEventListener('click', async () => {
+            state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+            // تعطيل المرآة تلقائياً عند استخدام الكاميرا الخلفية
+            if (state.facingMode === 'environment' && state.isMirrored) {
+                toggleMirror();
+            } else if (state.facingMode === 'user' && !state.isMirrored) {
+                toggleMirror();
+            }
+            if (state.cameraActive) {
+                await startCamera();
+            }
+        });
+
+        function toggleMirror() {
+            state.isMirrored = !state.isMirrored;
+            if (state.isMirrored) {
+                videoEl.classList.add('mirror-view');
+                canvasEl.classList.add('mirror-view');
+                mirrorBtn.innerHTML = `<span>مرآة: مفعلة</span>`;
+                mirrorBtn.classList.add('text-emerald-400', 'border-emerald-500/30');
+            } else {
+                videoEl.classList.remove('mirror-view');
+                canvasEl.classList.remove('mirror-view');
+                mirrorBtn.innerHTML = `<span>مرآة: متوقفة</span>`;
+                mirrorBtn.classList.remove('text-emerald-400', 'border-emerald-500/30');
+            }
+        }
+
+        mirrorBtn.addEventListener('click', toggleMirror);
+
+        showSkeletonCheck.addEventListener('change', (e) => {
+            state.showSkeleton = e.target.checked;
+        });
+
+        document.getElementById('toggleSoundBtn').addEventListener('click', () => {
+            state.soundEnabled = !state.soundEnabled;
+            const onIcon = document.getElementById('soundOnIcon');
+            const offIcon = document.getElementById('soundOffIcon');
+            const statusText = document.getElementById('soundStatusText');
+
+            if (state.soundEnabled) {
+                onIcon.classList.remove('hidden');
+                offIcon.classList.add('hidden');
+                statusText.textContent = 'الصوت مفعل';
+                playGentleChime('rakah');
+            } else {
+                onIcon.classList.add('hidden');
+                offIcon.classList.remove('hidden');
+                statusText.textContent = 'الصوت مكتوم';
+            }
+        });
+
+        document.getElementById('toggleThemeBtn').addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+            const isDark = document.documentElement.classList.contains('dark');
+            if (isDark) {
+                document.body.className = 'bg-slate-950 text-slate-100 min-h-screen flex flex-col transition-colors duration-300';
+            } else {
+                document.body.className = 'bg-slate-900 text-slate-100 min-h-screen flex flex-col transition-colors duration-300';
+            }
+        });
+
+        // تهيئة العرض الأولي عند تحميل الصفحة
+        window.addEventListener('DOMContentLoaded', () => {
+            updateRakahUI();
+            updateSujoodUI();
+            highlightStepIndicators();
+        });
+        /* ===================== تطويرات الإصدار 2 ===================== */
+        (function () {
+            const LS = {
+                get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+            };
+            const PRESETS = [['الفجر', 2], ['الظهر', 4], ['العصر', 4], ['المغرب', 3], ['العشاء', 4], ['الوتر', 1], ['سنة', 2], ['مفتوح', 0]];
+            let currentName = 'صلاة';
+            const today = () => new Date().toISOString().slice(0, 10);
+
+            // بطاقة جديدة: اختيار الصلاة + الحساسية + السجل
+            const card = document.createElement('div');
+            card.className = 'rounded-3xl bg-slate-900/80 border border-slate-800 p-4 sm:p-5 space-y-4 mt-4';
+            card.innerHTML = `
+                <div>
+                    <h3 class="text-sm font-bold text-emerald-300 mb-2">اختر الصلاة (يضبط العدد تلقائياً)</h3>
+                    <div id="presetGrid" class="grid grid-cols-4 gap-2">
+                        ${PRESETS.map(([n, c]) => `<button data-name="${n}" data-n="${c}" class="preset-btn py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 hover:border-emerald-500/50 transition">${n}${c ? ' · ' + c : ''}</button>`).join('')}
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs text-slate-400 mb-1">
+                        <span>حساسية الرصد</span><span id="sensLabel">6 إطارات</span>
+                    </div>
+                    <input id="sensRange" type="range" min="3" max="12" value="6" class="w-full accent-emerald-500">
+                    <div class="flex justify-between text-[10px] text-slate-500"><span>أسرع</span><span>أدق</span></div>
+                </div>
+                <div class="flex gap-2">
+                    <button id="undoBtn" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-300 transition">↩ تراجع عن ركعة</button>
+                    <button id="clearLogBtn" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-rose-300 transition">مسح السجل</button>
+                </div>
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <h3 class="text-sm font-bold text-emerald-300">سجل اليوم</h3>
+                        <span id="todayTotal" class="text-xs text-slate-400"></span>
+                    </div>
+                    <ul id="logList" class="space-y-1 text-xs text-slate-300 max-h-40 overflow-y-auto"></ul>
+                </div>`;
+            document.getElementById('targetButtonsGroup').parentElement.insertAdjacentElement('afterend', card);
+
+            function renderLog() {
+                const log = LS.get('rakah_log', []).filter(e => e.d === today());
+                document.getElementById('todayTotal').textContent = `المجموع: ${log.length} ركعة`;
+                const ul = document.getElementById('logList');
+                ul.innerHTML = log.slice(-8).reverse().map(e =>
+                    `<li class="flex justify-between bg-slate-800/60 rounded-lg px-2 py-1"><span>${e.name} — الركعة ${e.n}</span><span class="text-slate-500">${e.t}</span></li>`
+                ).join('') || '<li class="text-slate-500">لا توجد ركعات مسجلة بعد.</li>';
+            }
+
+            // تسجيل كل ركعة مكتملة
+            const origComplete = completeOneRakah;
+            completeOneRakah = function (reason) {
+                origComplete(reason);
+                const log = LS.get('rakah_log', []);
+                log.push({ d: today(), name: currentName, n: state.rakahCount, t: new Date().toLocaleTimeString('ar-MA', { hour: '2-digit', minute: '2-digit' }) });
+                LS.set('rakah_log', log.slice(-300));
+                renderLog();
+            };
+
+            // إيقاف العدّ بعد بلوغ العدد المستهدف (يمنع احتساب ركعات زائدة بالخطأ)
+            const origUpdate = updatePrayerStateMachine;
+            updatePrayerStateMachine = function (pose) {
+                if (state.targetRakah > 0 && state.rakahCount >= state.targetRakah) {
+                    currentPoseLabel.textContent = POSE_NAMES_AR[pose] || pose;
+                    return;
+                }
+                origUpdate(pose);
+            };
+
+            // اختيار الصلاة
+            document.getElementById('presetGrid').addEventListener('click', (e) => {
+                const b = e.target.closest('.preset-btn');
+                if (!b) return;
+                currentName = b.dataset.name;
+                resetPrayer();
+                setTargetRakah(parseInt(b.dataset.n, 10));
+                document.querySelectorAll('.preset-btn').forEach(x => {
+                    x.classList.toggle('border-emerald-500', x === b);
+                    x.classList.toggle('text-emerald-300', x === b);
+                });
+                showToast(`تم ضبط: ${currentName}`);
+            });
+
+            // الحساسية
+            document.getElementById('sensRange').addEventListener('input', (e) => {
+                state.HISTORY_SIZE = parseInt(e.target.value, 10);
+                state.rawPoseHistory = [];
+                document.getElementById('sensLabel').textContent = `${state.HISTORY_SIZE} إطارات`;
+            });
+
+            // تراجع ومسح
+            document.getElementById('undoBtn').addEventListener('click', () => {
+                if (state.rakahCount > 0) {
+                    adjustRakah(-1);
+                    const log = LS.get('rakah_log', []);
+                    for (let i = log.length - 1; i >= 0; i--) { if (log[i].d === today()) { log.splice(i, 1); break; } }
+                    LS.set('rakah_log', log);
+                    renderLog();
+                    showToast('تم التراجع عن آخر ركعة.');
+                }
+            });
+            document.getElementById('clearLogBtn').addEventListener('click', () => {
+                LS.set('rakah_log', LS.get('rakah_log', []).filter(e => e.d !== today()));
+                renderLog();
+            });
+
+            // إبقاء الشاشة مضاءة أثناء الصلاة
+            let wakeLock = null;
+            async function acquireWake() {
+                try { if ('wakeLock' in navigator && state.cameraActive) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+            }
+            const origStart = startCamera;
+            startCamera = async function () { await origStart(); acquireWake(); };
+            const origStop = stopCamera;
+            stopCamera = function () { origStop(); try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; };
+            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') acquireWake(); });
+
+            renderLog();
+        })();
+    </script>
+</body>
+</html>
