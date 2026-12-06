@@ -1,0 +1,37 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm install
+      - name: Prepare www
+        run: |
+          mkdir -p www/mp www/fonts
+          cp index.html tailwind.css fonts.css www/
+          cp node_modules/@mediapipe/pose/* www/mp/ || true
+          cp node_modules/@mediapipe/drawing_utils/drawing_utils.js www/mp/
+          rm -f www/mp/package.json www/mp/*.md www/mp/*.ts www/mp/pose_landmark_full.tflite www/mp/pose_landmark_heavy.tflite
+          for w in 400 600 700 800; do
+            cp node_modules/@fontsource/cairo/files/cairo-arabic-$w-normal.woff2 www/fonts/
+            cp node_modules/@fontsource/cairo/files/cairo-latin-$w-normal.woff2 www/fonts/
+          done
+          if [ -f adhan.mp3 ]; then echo "window.__HAS_ADHAN_SOUND=true;" > www/flag.js; else echo "window.__HAS_ADHAN_SOUND=false;" > www/flag.js; fi
+          ls www/mp
+      - run: npx cap add android
+      - name: Android permissions and adhan sound
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' $M
+          if [ -f adhan.mp3 ]; then mkdir -p android/app/src/main/res/raw && cp adhan.mp3 android/app/src/main/res/raw/adhan.mp3; fi
+      - run: npx cap sync android
+      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prayer-counter-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
