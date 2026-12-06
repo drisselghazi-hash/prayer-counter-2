@@ -1674,7 +1674,7 @@ function renderTimes(){
   <div id="adMsg" style="font-size:13px;color:#94a3b8;margin-top:4px">${adhanURL?'تم اختيار ملف الأذان.':'لم تختر ملف أذان بعد، وسيُستخدم تنبيه نطقي بسيط.'} الأذان يعمل والتطبيق مفتوح.</div>
   <div class="row" style="font-size:16px;margin-top:10px"><span>🔔 إشعار الأذان والتطبيق مغلق</span><input type="checkbox" id="bgOn" ${LS.get('bg_on',false)?'checked':''} style="width:24px;height:24px"></div>
   <button class="btn g" id="bgTest">⏱ إشعار تجريبي بعد 10 ثوانٍ</button>
-  <div id="bgMsg" style="font-size:13px;color:#94a3b8;margin-top:4px;line-height:1.8">${bgActive?'✅ الإشعارات مفعّلة.':'فعّل الخيار ليصلك الأذان حتى لو أُغلق التطبيق.'}</div>`;
+  <div id="bgMsg" style="font-size:13px;color:#94a3b8;margin-top:4px;line-height:1.8">${bgActive?'✅ الإشعارات مفعّلة. ':'فعّل الخيار ليصلك الأذان حتى لو أُغلق التطبيق. '}${window.__HAS_ADHAN_SOUND?'🔊 صوت الأذان مدمج في هذه النسخة.':'⚠ لا يوجد ملف adhan.mp3 في هذه النسخة (صوت الإشعار العادي).'}</div>`;
   const sc=body.querySelector('#startCur');if(sc)sc.onclick=()=>{const b=document.querySelector('.preset-btn[data-name="'+cp.n+'"]');if(b)b.click();if(cp.k==='dhuhr'&&jum){try{setTargetRakah(2)}catch(e){}}hub.classList.remove('on');clearInterval(timer)};
   body.querySelector('#adOn').onchange=e=>LS.set('adhan_on',e.target.checked);
   body.querySelector('#adPick').onclick=()=>body.querySelector('#adFile').click();
@@ -1682,7 +1682,7 @@ function renderTimes(){
   body.querySelector('#adTest').onclick=()=>playAdhan(nx.n);
   const bgM=body.querySelector('#bgMsg'),bgC=body.querySelector('#bgOn');
   bgC.onchange=async()=>{
-    if(bgC.checked){bgM.textContent='جارٍ التفعيل...';try{const n=await bgSchedule();LS.set('bg_on',true);bgActive=true;bgM.textContent='✅ جُدولت '+n+' إشعاراً للأذان لمدة 30 يوماً. يُجدَّد تلقائياً كلما فتحت التطبيق.'}catch(e){bgC.checked=false;bgM.textContent='❌ '+((e&&e.message)||e)}}
+    if(bgC.checked){bgM.textContent='جارٍ التفعيل...';try{const n=await bgSchedule();LS.set('bg_on',true);bgActive=true;bgM.textContent='✅ جُدولت '+n+' إشعاراً لمدة 30 يوماً. '+(window.__HAS_ADHAN_SOUND?'🔊 صوت الأذان مدمج في هذه النسخة.':'⚠ لا يوجد ملف adhan.mp3 في هذه النسخة، لذلك سيصدر صوت الإشعار العادي.')}catch(e){bgC.checked=false;bgM.textContent='❌ '+((e&&e.message)||e)}}
     else{try{await bgCancel()}catch(e){}LS.set('bg_on',false);bgActive=false;bgM.textContent='أُلغيت إشعارات الأذان.'}
   };
   body.querySelector('#bgTest').onclick=async()=>{try{await bgTest();bgM.textContent='⏱ سيصلك إشعار بعد 10 ثوانٍ. أغلق التطبيق الآن لتجرّب.'}catch(e){bgM.textContent='❌ '+((e&&e.message)||e)}};
