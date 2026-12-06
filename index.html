@@ -1685,7 +1685,7 @@ function renderTimes(){
     if(bgC.checked){bgM.textContent='جارٍ التفعيل...';try{const n=await bgSchedule();LS.set('bg_on',true);bgActive=true;bgM.textContent='✅ جُدولت '+n+' إشعاراً لمدة 30 يوماً. '+(window.__HAS_ADHAN_SOUND?'🔊 صوت الأذان مدمج في هذه النسخة.':'⚠ لا يوجد ملف adhan.mp3 في هذه النسخة، لذلك سيصدر صوت الإشعار العادي.')}catch(e){bgC.checked=false;bgM.textContent='❌ '+((e&&e.message)||e)}}
     else{try{await bgCancel()}catch(e){}LS.set('bg_on',false);bgActive=false;bgM.textContent='أُلغيت إشعارات الأذان.'}
   };
-  body.querySelector('#bgTest').onclick=async()=>{try{await bgTest();bgM.textContent='⏱ سيصلك إشعار بعد 10 ثوانٍ. أغلق التطبيق الآن لتجرّب.'}catch(e){bgM.textContent='❌ '+((e&&e.message)||e)}};
+  body.querySelector('#bgTest').onclick=async()=>{try{await bgTest();bgM.textContent='⏱ سيصلك إشعار بعد 10 ثوانٍ. أغلق التطبيق الآن لتجرّب. '+(window.__chInfo||'')}catch(e){bgM.textContent='❌ '+((e&&e.message)||e)}};
   const tick=()=>{const d=nx.t-new Date();const s=Math.max(0,Math.floor(d/1000));const el=body.querySelector('#cd');if(!el){clearInterval(timer);return}el.textContent='المتبقي لـ'+nx.n+': '+String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
   tick();timer=setInterval(tick,1000);
 }
@@ -1699,7 +1699,8 @@ async function bgPrep(){
   let perm=await LN.checkPermissions();
   if(perm.display!=='granted')perm=await LN.requestPermissions();
   if(perm.display!=='granted')throw new Error('لم يُمنح إذن الإشعارات. فعّله من إعدادات الهاتف ثم أعد المحاولة');
-  const snd=!!window.__HAS_ADHAN_SOUND, ch=snd?'adhan_snd':'adhan_def';
+  const snd=!!window.__HAS_ADHAN_SOUND, ch=snd?'adhan_v2':'adhan_def2';
+  for(const old of ['adhan_snd','adhan_def']){try{await LN.deleteChannel({id:old})}catch(e){}}
   const def={id:ch,name:'الأذان',description:'تنبيهات مواقيت الصلاة',importance:5,visibility:1,vibration:true};
   if(snd)def.sound='adhan.mp3';
   try{await LN.createChannel(def)}catch(e){}
@@ -1727,6 +1728,7 @@ async function bgSchedule(){
 }
 async function bgTest(){
   const ch=await bgPrep();
+  try{const lc=await LN.listChannels();const c=(lc.channels||[]).find(x=>x.id===ch);window.__chInfo=c?('الصوت المسجّل في القناة: '+(c.sound||'لا يوجد (صوت افتراضي)')):'القناة غير موجودة'}catch(e){window.__chInfo='تعذر قراءة القناة'}
   await LN.schedule({notifications:[{id:7,title:'اختبار إشعار الأذان',body:'إذا سمعت هذا فالإشعارات تعمل',channelId:ch,schedule:{at:new Date(Date.now()+10000).toISOString(),allowWhileIdle:true}}]});
 }
 if(LS.get('bg_on',false)&&isNat()){bgSchedule().then(()=>{bgActive=true}).catch(()=>{})}
