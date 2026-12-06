@@ -21,12 +21,14 @@ jobs:
             cp node_modules/@fontsource/cairo/files/cairo-arabic-$w-normal.woff2 www/fonts/
             cp node_modules/@fontsource/cairo/files/cairo-latin-$w-normal.woff2 www/fonts/
           done
+          if [ -f adhan.mp3 ]; then echo "window.__HAS_ADHAN_SOUND=true;" > www/flag.js; else echo "window.__HAS_ADHAN_SOUND=false;" > www/flag.js; fi
           ls www/mp
       - run: npx cap add android
-      - name: Add camera permission
+      - name: Android permissions and adhan sound
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' $M
+          if [ -f adhan.mp3 ]; then mkdir -p android/app/src/main/res/raw && cp adhan.mp3 android/app/src/main/res/raw/adhan.mp3; fi
       - run: npx cap sync android
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
