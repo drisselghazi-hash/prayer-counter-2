@@ -37,6 +37,12 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' $M
           if [ -f /tmp/adhan_sound.mp3 ]; then mkdir -p android/app/src/main/res/raw && cp /tmp/adhan_sound.mp3 android/app/src/main/res/raw/adhan.mp3; ls -la android/app/src/main/res/raw; fi
+      - name: Play adhan on the ALARM stream (works on silent mode)
+        run: |
+          F=node_modules/@capacitor/local-notifications/android/src/main/java/com/capacitorjs/plugins/localnotifications/NotificationChannelManager.java
+          grep -n "USAGE_NOTIFICATION" $F
+          sed -i 's/AudioAttributes.USAGE_NOTIFICATION/AudioAttributes.USAGE_ALARM/' $F
+          grep -n "USAGE_ALARM" $F
       - run: npx cap sync android
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - name: Verify adhan inside APK
