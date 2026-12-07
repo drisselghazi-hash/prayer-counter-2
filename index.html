@@ -1682,8 +1682,8 @@ function renderTimes(){
   body.querySelector('#adTest').onclick=()=>playAdhan(nx.n);
   const bgM=body.querySelector('#bgMsg'),bgC=body.querySelector('#bgOn');
   bgC.onchange=async()=>{
-    if(bgC.checked){bgM.textContent='جارٍ التفعيل...';try{const n=await bgSchedule();LS.set('bg_on',true);bgActive=true;bgM.textContent='✅ جُدولت '+n+' إشعاراً لمدة 30 يوماً. '+(window.__HAS_ADHAN_SOUND?'🔊 صوت الأذان مدمج في هذه النسخة.':'⚠ لا يوجد ملف adhan.mp3 في هذه النسخة، لذلك سيصدر صوت الإشعار العادي.')}catch(e){bgC.checked=false;bgM.textContent='❌ '+((e&&e.message)||e)}}
-    else{try{await bgCancel()}catch(e){}LS.set('bg_on',false);bgActive=false;bgM.textContent='أُلغيت إشعارات الأذان.'}
+    if(bgC.checked){bgM.textContent='جارٍ التفعيل...';try{const n=await bgSchedule();LS.set('bg_on',true);bgActive=true;bgM.textContent='✅ جُدولت '+n+' '+(window.__native?' منبّهاً بمنبّه النظام لمدة 14 يوماً. ':' إشعاراً لمدة 30 يوماً (بلا منبّه أصلي: '+(window.__nativeErr||'غير متاح')+'). ')+(window.__HAS_ADHAN_SOUND?'🔊 صوت الأذان مدمج في هذه النسخة.':'⚠ لا يوجد ملف adhan.mp3 في هذه النسخة.')}catch(e){bgC.checked=false;bgM.textContent='❌ '+((e&&e.message)||e)}}
+    else{try{await bgCancel()}catch(e){}try{await window.__plug('AdhanAlarm').cancelAll({})}catch(e){}LS.set('bg_on',false);bgActive=false;bgM.textContent='أُلغيت إشعارات الأذان.'}
   };
   body.querySelector('#bgTest').onclick=async()=>{try{await bgTest();bgM.textContent='⏱ سيصلك إشعار بعد 10 ثوانٍ. أغلق التطبيق الآن لتجرّب. '+(window.__chInfo||'')}catch(e){bgM.textContent='❌ '+((e&&e.message)||e)}};
   const tick=()=>{const d=nx.t-new Date();const s=Math.max(0,Math.floor(d/1000));const el=body.querySelector('#cd');if(!el){clearInterval(timer);return}el.textContent='المتبقي لـ'+nx.n+': '+String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
@@ -1710,26 +1710,47 @@ async function bgCancel(){
   const pend=await LN.getPending();
   if(pend&&pend.notifications&&pend.notifications.length)await LN.cancel({notifications:pend.notifications.map(n=>({id:n.id}))});
 }
-async function bgSchedule(){
-  const ch=await bgPrep();
-  try{await bgCancel()}catch(e){}
-  const list=[],now=new Date();
+function bgItems(){
+  const out=[],now=new Date();
   for(let d=0;d<30;d++){
     const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()+d,12,0,0);
     const key=day.getFullYear()*10000+(day.getMonth()+1)*100+day.getDate();
     dayTimes(day).forEach((e,idx)=>{
       if(e.k==='sunrise'||e.t<=now)return;
       const name=(e.k==='dhuhr'&&day.getDay()===5)?'الجمعة':e.n;
-      list.push({id:key*10+idx,title:'حان الآن موعد صلاة '+name,body:'القنيطرة — '+fmt(e.t),channelId:ch,schedule:{at:e.t.toISOString(),allowWhileIdle:true}});
+      out.push({id:key*10+idx,at:e.t.getTime(),name:name,time:fmt(e.t)});
     });
   }
+  return out;
+}
+async function bgSchedule(){
+  const items=bgItems();
+  const AD=window.__plug('AdhanAlarm');
+  window.__native=false;
+  if(AD&&isNat()){
+    try{
+      const few=items.slice(0,70);
+      await AD.schedule({times:few});
+      window.__native=true;
+      try{await bgCancel()}catch(e){}
+      return few.length;
+    }catch(e){window.__nativeErr=(e&&e.message)||String(e)}
+  }
+  const ch=await bgPrep();
+  try{await bgCancel()}catch(e){}
+  const list=items.map(it=>({id:it.id,title:'حان الآن موعد صلاة '+it.name,body:'القنيطرة — '+it.time,channelId:ch,schedule:{at:new Date(it.at).toISOString(),allowWhileIdle:true}}));
   await LN.schedule({notifications:list});
   return list.length;
 }
 async function bgTest(){
+  const AD=window.__plug('AdhanAlarm');
+  if(AD&&isNat()){
+    try{await AD.test({seconds:10});window.__native=true;window.__chInfo='الطريقة: منبّه النظام (يشغّل الأذان بنفسه).';return}catch(e){window.__nativeErr=(e&&e.message)||String(e)}
+  }
   const ch=await bgPrep();
   try{const lc=await LN.listChannels();const c=(lc.channels||[]).find(x=>x.id===ch);window.__chInfo=c?('الصوت المسجّل في القناة: '+(c.sound||'لا يوجد (صوت افتراضي)')):'القناة غير موجودة'}catch(e){window.__chInfo='تعذر قراءة القناة'}
-  await LN.schedule({notifications:[{id:7,title:'اختبار إشعار الأذان',body:'إذا سمعت هذا فالإشعارات تعمل',channelId:ch,schedule:{at:new Date(Date.now()+10000).toISOString(),allowWhileIdle:true}}]});
+  window.__chInfo+=' | تعذر المنبّه الأصلي: '+(window.__nativeErr||'غير متاح');
+  await LN.schedule({notifications:[{id:100000+Math.floor(Date.now()/1000)%1000000,title:'اختبار إشعار الأذان',body:'إذا سمعت هذا فالإشعارات تعمل',channelId:ch,schedule:{at:new Date(Date.now()+10000).toISOString(),allowWhileIdle:true}}]});
 }
 if(LS.get('bg_on',false)&&isNat()){bgSchedule().then(()=>{bgActive=true}).catch(()=>{})}
 
