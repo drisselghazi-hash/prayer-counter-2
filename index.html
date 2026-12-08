@@ -1419,6 +1419,7 @@
             const toggleFs = () => {
                 const on = !box.classList.contains('fs');
                 box.classList.toggle('fs', on);
+                if (window.__fsAnc) window.__fsAnc(box, on);
                 document.body.classList.toggle('fs-open', on);
                 btn.textContent = on ? '✕' : '⛶';
                 btn.title = on ? 'خروج من ملء الشاشة' : 'ملء الشاشة';
@@ -1812,6 +1813,112 @@ function playFrom(s,i){
   aud.play().catch(()=>{});
 }
 })();
+</script>
+<script>
+        /* ===== v17: شريط تبويبات سفلي: حساب الركعات | القرآن الكريم | المواقيت والأذان ===== */
+        (function () {
+            const hub = document.getElementById('hub');
+            const hubBtn = document.getElementById('hubBtn');
+            if (!hub || !hubBtn) return;
+            const st = document.createElement('style');
+            st.textContent = `
+              #hubBtn{display:none!important}
+              #hub{inset:0 0 calc(64px + env(safe-area-inset-bottom,0px)) 0!important}
+              #hub .top{display:none!important}
+              #hub .body{padding-top:calc(14px + env(safe-area-inset-top,0px))!important}
+              body{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+              #navBar{position:fixed;left:0;right:0;bottom:0;z-index:10003;display:flex;direction:rtl;background:#0f172a;border-top:1px solid #1e293b;padding-bottom:env(safe-area-inset-bottom,0px)}
+              #navBar button{flex:1;padding:8px 4px 7px;background:transparent;border:0;color:#94a3b8;font:700 12px Cairo,sans-serif;display:flex;flex-direction:column;align-items:center;gap:2px}
+              #navBar button span{font-size:22px;line-height:1}
+              #navBar button.on{color:#34d399;background:rgba(5,150,105,.14)}
+              body.fs-open #navBar{display:none}`;
+            document.head.appendChild(st);
+            const bar = document.createElement('div');
+            bar.id = 'navBar';
+            bar.innerHTML = '<button data-n="1"><span>🧮</span>حساب الركعات</button><button data-n="2"><span>📖</span>القرآن الكريم</button><button data-n="3"><span>🕌</span>المواقيت والأذان</button>';
+            document.body.appendChild(bar);
+            // رفع زر الفحص فوق الشريط
+            [...document.querySelectorAll('button')].forEach(b => { if (b.textContent.indexOf('فحص') > -1 && b.style.position === 'fixed') b.style.bottom = 'calc(78px + env(safe-area-inset-bottom,0px))'; });
+
+            let lastHub = 0;   // آخر تبويب عُرض داخل الغلاف: 2 قرآن، 3 مواقيت
+            function mark(n) { bar.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.n === n)); }
+            window.__goTab = function (n) {
+                if (n === 1) { hub.classList.remove('on'); mark(1); return; }
+                const want = n === 2 ? 2 : 1;                 // data-t داخل الغلاف: 2 قرآن، 1 مواقيت
+                if (n === 2 && lastHub === 2) { hub.classList.add('on'); }
+                else {
+                    if (!hub.classList.contains('on')) hubBtn.click();
+                    const t = hub.querySelector('.tab[data-t="' + want + '"]');
+                    if (t) t.click();
+                }
+                lastHub = n;
+                mark(n);
+            };
+            bar.addEventListener('click', e => { const b = e.target.closest('button[data-n]'); if (b) window.__goTab(+b.dataset.n); });
+            // مزامنة التمييز عند إغلاق الغلاف بوسائل أخرى (مثل زر «ابدأ عدّ الصلاة»)
+            setInterval(() => {
+                if (!hub.classList.contains('on')) { mark(1); return; }
+                mark(hub.querySelector('#qf,#qt') ? 2 : 3);
+            }, 500);
+            mark(1);
+        })();
+</script>
+<script>
+        /* ===== v18: تكبير/تصغير الكاميرا بالضغط مرتين + إصلاح اختفاء الشاشة عند التكبير ===== */
+        (function () {
+            const box = document.getElementById('videoBox');
+            const fsBtn = document.getElementById('fsBtn');
+            if (!box || !fsBtn) return;
+
+            // تعطيل خصائص الأجداد التي تقصّ العنصر الثابت أثناء ملء الشاشة
+            const PROPS = ['transform', 'filter', 'backdrop-filter', '-webkit-backdrop-filter', 'perspective', 'contain', 'will-change', 'overflow', 'translate', 'scale', 'rotate', 'clip-path', 'z-index'];
+            let saved = [];
+            window.__fsAnc = function (b, on) {
+                if (on) {
+                    saved = [];
+                    let el = b.parentElement;
+                    while (el && el !== document.documentElement) {
+                        const prev = {};
+                        PROPS.forEach(p => { prev[p] = [el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]; });
+                        saved.push([el, prev]);
+                        const pos = getComputedStyle(el).position;
+                        ['transform', 'filter', 'backdrop-filter', '-webkit-backdrop-filter', 'perspective', 'contain', 'translate', 'scale', 'rotate', 'clip-path'].forEach(p => el.style.setProperty(p, 'none', 'important'));
+                        el.style.setProperty('will-change', 'auto', 'important');
+                        el.style.setProperty('overflow', 'visible', 'important');
+                        if (pos !== 'static') el.style.setProperty('z-index', '9999', 'important');
+                        el = el.parentElement;
+                    }
+                } else {
+                    saved.forEach(([el, prev]) => {
+                        PROPS.forEach(p => { const [v, pr] = prev[p]; if (v) el.style.setProperty(p, v, pr); else el.style.removeProperty(p); });
+                    });
+                    saved = [];
+                }
+            };
+
+            // الضغط مرتين
+            box.style.touchAction = 'manipulation';
+            let lastT = 0, lastX = 0, lastY = 0, lastToggle = 0;
+            const toggle = () => { lastToggle = Date.now(); fsBtn.click(); };
+            box.addEventListener('touchend', function (e) {
+                if (e.target.closest && e.target.closest('button,a,input,select')) return;
+                const t = e.changedTouches && e.changedTouches[0];
+                if (!t) return;
+                const now = Date.now();
+                if (now - lastT < 350 && Math.abs(t.clientX - lastX) < 45 && Math.abs(t.clientY - lastY) < 45) {
+                    lastT = 0;
+                    e.preventDefault();
+                    toggle();
+                } else {
+                    lastT = now; lastX = t.clientX; lastY = t.clientY;
+                }
+            }, { passive: false });
+            box.addEventListener('dblclick', function (e) {
+                if (e.target.closest && e.target.closest('button,a,input,select')) return;
+                if (Date.now() - lastToggle < 800) return;   // سبق أن عالجته اللمسة
+                toggle();
+            });
+        })();
 </script>
 </body>
 </html>
