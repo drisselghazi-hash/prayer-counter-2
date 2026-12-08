@@ -138,14 +138,6 @@ jobs:
                   getContext().stopService(new Intent(getContext(), AdhanService.class));
                   call.resolve();
               }
-
-              @PluginMethod
-              public void exitApp(PluginCall call) {
-                  call.resolve();
-                  if (getActivity() != null) {
-                      getActivity().finishAndRemoveTask();
-                  }
-              }
           }
           JAVA_EOF
           cat > $D/AdhanReceiver.java <<'JAVA_EOF'
