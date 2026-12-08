@@ -37,6 +37,286 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' $M
           if [ -f /tmp/adhan_sound.mp3 ]; then mkdir -p android/app/src/main/res/raw && cp /tmp/adhan_sound.mp3 android/app/src/main/res/raw/adhan.mp3; ls -la android/app/src/main/res/raw; fi
+      - name: Native adhan alarm (plays adhan itself, not via notification sound)
+        run: |
+          D=android/app/src/main/java/com/idriss/prayercounter
+          ls $D
+          cat > $D/AdhanPlugin.java <<'JAVA_EOF'
+          package com.idriss.prayercounter;
+
+          import android.app.AlarmManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import com.getcapacitor.JSArray;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import org.json.JSONObject;
+
+          @CapacitorPlugin(name = "AdhanAlarm")
+          public class AdhanPlugin extends Plugin {
+
+              private PendingIntent alarmIntent(Context c, int id, String name) {
+                  Intent i = new Intent(c, AdhanReceiver.class);
+                  i.putExtra("name", name == null ? "" : name);
+                  return PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+              }
+
+              private PendingIntent showIntent(Context c) {
+                  Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+                  return PendingIntent.getActivity(c, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+              }
+
+              private void cancelStored(Context c) {
+                  AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                  String s = c.getSharedPreferences("adhan", Context.MODE_PRIVATE).getString("ids", "");
+                  for (String p : s.split(",")) {
+                      if (p.isEmpty()) continue;
+                      try {
+                          PendingIntent x = alarmIntent(c, Integer.parseInt(p), "");
+                          am.cancel(x);
+                          x.cancel();
+                      } catch (Exception e) {
+                      }
+                  }
+              }
+
+              @PluginMethod
+              public void schedule(PluginCall call) {
+                  try {
+                      Context c = getContext();
+                      AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                      cancelStored(c);
+                      JSArray arr = call.getArray("times");
+                      StringBuilder ids = new StringBuilder();
+                      PendingIntent show = showIntent(c);
+                      int n = 0;
+                      for (int k = 0; k < arr.length(); k++) {
+                          JSONObject o = arr.getJSONObject(k);
+                          int id = o.getInt("id");
+                          long at = o.getLong("at");
+                          if (at <= System.currentTimeMillis()) continue;
+                          am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), alarmIntent(c, id, o.optString("name", "")));
+                          ids.append(id).append(',');
+                          n++;
+                      }
+                      c.getSharedPreferences("adhan", Context.MODE_PRIVATE).edit().putString("ids", ids.toString()).apply();
+                      JSObject r = new JSObject();
+                      r.put("count", n);
+                      call.resolve(r);
+                  } catch (Exception e) {
+                      call.reject("schedule failed: " + e.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void test(PluginCall call) {
+                  try {
+                      Context c = getContext();
+                      AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                      int sec = call.getInt("seconds", 10);
+                      long at = System.currentTimeMillis() + sec * 1000L;
+                      am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showIntent(c)), alarmIntent(c, 7, "الاختبار"));
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject("test failed: " + e.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void cancelAll(PluginCall call) {
+                  cancelStored(getContext());
+                  getContext().getSharedPreferences("adhan", Context.MODE_PRIVATE).edit().putString("ids", "").apply();
+                  call.resolve();
+              }
+
+              @PluginMethod
+              public void stop(PluginCall call) {
+                  getContext().stopService(new Intent(getContext(), AdhanService.class));
+                  call.resolve();
+              }
+
+              @PluginMethod
+              public void exitApp(PluginCall call) {
+                  call.resolve();
+                  if (getActivity() != null) {
+                      getActivity().finishAndRemoveTask();
+                  }
+              }
+          }
+          JAVA_EOF
+          cat > $D/AdhanReceiver.java <<'JAVA_EOF'
+          package com.idriss.prayercounter;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+
+          public class AdhanReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  Intent s = new Intent(context, AdhanService.class);
+                  s.putExtra("name", intent.getStringExtra("name"));
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      context.startForegroundService(s);
+                  } else {
+                      context.startService(s);
+                  }
+              }
+          }
+          JAVA_EOF
+          cat > $D/AdhanService.java <<'JAVA_EOF'
+          package com.idriss.prayercounter;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.content.res.AssetFileDescriptor;
+          import android.media.AudioAttributes;
+          import android.media.MediaPlayer;
+          import android.media.RingtoneManager;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.os.PowerManager;
+          import androidx.core.app.NotificationCompat;
+
+          public class AdhanService extends Service {
+              private MediaPlayer mp;
+              private PowerManager.WakeLock wl;
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  if (intent != null && "STOP".equals(intent.getAction())) {
+                      shutdown();
+                      return START_NOT_STICKY;
+                  }
+                  String name = intent == null ? "" : intent.getStringExtra("name");
+                  if (name == null) name = "";
+                  String chId = "adhan_play";
+                  NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      NotificationChannel ch = new NotificationChannel(chId, "تشغيل الأذان", NotificationManager.IMPORTANCE_LOW);
+                      nm.createNotificationChannel(ch);
+                  }
+                  Intent stop = new Intent(this, AdhanService.class);
+                  stop.setAction("STOP");
+                  PendingIntent sp = PendingIntent.getService(this, 1, stop, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                  Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                  PendingIntent open = PendingIntent.getActivity(this, 2, launch, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                  Notification n = new NotificationCompat.Builder(this, chId)
+                          .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                          .setContentTitle("حان الآن موعد صلاة " + name)
+                          .setContentText("القنيطرة")
+                          .setContentIntent(open)
+                          .addAction(0, "إيقاف", sp)
+                          .setOngoing(true)
+                          .setCategory(NotificationCompat.CATEGORY_ALARM)
+                          .build();
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      startForeground(4242, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                  } else {
+                      startForeground(4242, n);
+                  }
+                  play();
+                  return START_NOT_STICKY;
+              }
+
+              private void play() {
+                  try {
+                      PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                      wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mouin:adhan");
+                      wl.acquire(120000L);
+                      if (mp != null) {
+                          mp.release();
+                          mp = null;
+                      }
+                      mp = new MediaPlayer();
+                      mp.setAudioAttributes(new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_ALARM)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                              .build());
+                      int res = getResources().getIdentifier("adhan", "raw", getPackageName());
+                      if (res != 0) {
+                          AssetFileDescriptor afd = getResources().openRawResourceFd(res);
+                          mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                          afd.close();
+                      } else {
+                          mp.setDataSource(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
+                      }
+                      mp.setVolume(1f, 1f);
+                      mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                          @Override
+                          public void onCompletion(MediaPlayer m) {
+                              shutdown();
+                          }
+                      });
+                      mp.prepare();
+                      mp.start();
+                  } catch (Exception e) {
+                      shutdown();
+                  }
+              }
+
+              private void shutdown() {
+                  try {
+                      if (mp != null) {
+                          mp.release();
+                          mp = null;
+                      }
+                  } catch (Exception e) {
+                  }
+                  try {
+                      if (wl != null && wl.isHeld()) wl.release();
+                  } catch (Exception e) {
+                  }
+                  stopForeground(true);
+                  stopSelf();
+              }
+
+              @Override
+              public void onDestroy() {
+                  try {
+                      if (mp != null) {
+                          mp.release();
+                          mp = null;
+                      }
+                  } catch (Exception e) {
+                  }
+                  super.onDestroy();
+              }
+          }
+          JAVA_EOF
+          cat > $D/MainActivity.java <<'JAVA_EOF'
+          package com.idriss.prayercounter;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(AdhanPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          JAVA_EOF
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <application#' $M
+          sed -i 's#</application>#<receiver android:name=".AdhanReceiver" android:exported="false" />\n        <service android:name=".AdhanService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>#' $M
+          cat $M
       - name: Play adhan on the ALARM stream (works on silent mode)
         run: |
           F=node_modules/@capacitor/local-notifications/android/src/main/java/com/capacitorjs/plugins/localnotifications/NotificationChannelManager.java
