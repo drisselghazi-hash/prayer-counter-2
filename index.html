@@ -1419,6 +1419,7 @@
             const toggleFs = () => {
                 const on = !box.classList.contains('fs');
                 box.classList.toggle('fs', on);
+                if (window.__fsAnc) window.__fsAnc(box, on);
                 document.body.classList.toggle('fs-open', on);
                 btn.textContent = on ? '✕' : '⛶';
                 btn.title = on ? 'خروج من ملء الشاشة' : 'ملء الشاشة';
@@ -1544,6 +1545,7 @@
                 const out = [];
                 text.split('،').forEach(seg => {
                     seg = seg.trim();
+                    if (seg.indexOf('أنت في ') === 0) seg = seg.slice(7).trim();
                     if (seg.indexOf('تمت ') === 0) { out.push('تمت'); seg = seg.slice(4).trim(); }
                     if (seg) out.push(seg);
                 });
@@ -1812,6 +1814,176 @@ function playFrom(s,i){
   aud.play().catch(()=>{});
 }
 })();
+</script>
+<script>
+        /* ===== v16: عدّ مبسّط (قيام/جلوس) + زر البدء + إصلاح ملء الشاشة + تأكيد الخروج ===== */
+        (function () {
+            const LSg = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+            const LSs = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+            const GROUP = { STANDING: 'UP', RUKOO: 'UP', SUJOOD: 'DOWN', SITTING: 'DOWN' };
+            const MIN_DOWN = 5000, FINAL_SIT = 4000, FINAL_MIN_DOWN = 10000, FINAL_FALLBACK = 60000, ANNOUNCE_AFTER = 1500;
+            let counting = false, starting = false, armed = false, group = 'NONE', hist = [];
+            let inRak = false, downSince = 0, sujoodCount = 0, pendRaw = '', pendT = 0, sub = '', sitSince = 0, annTimer = null;
+            const origProcess = processDetectedPoseWithSmoothing;
+            const box = document.getElementById('videoBox');
+
+            /* ---- زر ابدأ ---- */
+            const sb = document.createElement('button');
+            sb.id = 'startBtn'; sb.type = 'button';
+            sb.style.cssText = 'position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:40;padding:10px 18px;border-radius:999px;border:1px solid #34d399;color:#fff;font:800 15px Cairo,sans-serif;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.4)';
+            box.appendChild(sb);
+            function setStartBtn() {
+                sb.textContent = counting ? '⏹ إيقاف الاحتساب' : (starting ? '… استعد' : '▶ ابدأ احتساب الركعات');
+                sb.style.background = counting ? '#b91c1c' : '#059669';
+            }
+            setStartBtn();
+            function stopCounting() {
+                counting = false; starting = false; armed = false; group = 'NONE'; hist = []; inRak = false;
+                clearTimeout(annTimer); setStartBtn();
+            }
+            async function startCounting() {
+                if (counting || starting) { stopCounting(); try { showToast('أُوقف احتساب الركعات.'); } catch (e) {} return; }
+                if (state.targetRakah > 0 && state.rakahCount >= state.targetRakah) resetPrayer();
+                starting = true; setStartBtn();
+                if (!state.cameraActive) { try { await startCamera(); } catch (e) {} }
+                if (!starting) return;
+                try { speakArabic('استعد، سيبدأ الاحتساب بعد خمس ثوانٍ'); } catch (e) {}
+                for (let i = 5; i > 0; i--) {
+                    if (!starting) return;
+                    sb.textContent = '… ' + i;
+                    await new Promise(r => setTimeout(r, 1000));
+                }
+                if (!starting) return;
+                starting = false; counting = true; armed = false; group = 'NONE'; hist = [];
+                inRak = false; sujoodCount = 0; sub = ''; pendRaw = '';
+                setStartBtn();
+                try { speakArabic('ابدأ الصلاة'); } catch (e) {}
+                stateMachineStepLabel.textContent = 'المرحلة: قف مستقيماً ليبدأ الرصد';
+            }
+            sb.addEventListener('click', startCounting);
+
+            /* ---- العدّ المبسّط: أعلى (قيام/ركوع) مقابل أسفل (جلوس/سجود) ---- */
+            function finish(final) {
+                inRak = false; clearTimeout(annTimer); sujoodCount = 0; sub = '';
+                completeOneRakah(final ? 'إتمام الصلاة' : 'قيام');
+                state.sujoodInCurrentRakah = 0;
+                try { updateSujoodUI(); } catch (e) {}
+                if (state.targetRakah > 0 && state.rakahCount >= state.targetRakah) stopCounting();
+            }
+            function onGroup(g) {
+                const txt = g === 'UP' ? 'قيام / ركوع' : 'جلوس / سجود';
+                currentPoseLabel.textContent = txt; overlayPoseText.textContent = txt;
+                if (!counting) return;
+                if (g === 'UP') {
+                    clearTimeout(annTimer);
+                    if (!armed) { armed = true; stateMachineStepLabel.textContent = 'المرحلة: قيام (جاهز للعدّ)'; return; }
+                    if (inRak) {
+                        if (Date.now() - downSince >= MIN_DOWN) finish(false);
+                        else { inRak = false; stateMachineStepLabel.textContent = 'المرحلة: قيام'; }
+                    }
+                } else if (armed && !inRak) {
+                    inRak = true; downSince = Date.now(); sujoodCount = 0; sub = ''; pendRaw = '';
+                    clearTimeout(annTimer);
+                    annTimer = setTimeout(() => {
+                        if (counting && inRak && group === 'DOWN') {
+                            const nm = getArabicRakahOrdinal(state.rakahCount + 1);
+                            stateMachineStepLabel.textContent = 'أنت في ' + nm;
+                            try { showToast('أنت في ' + nm); } catch (e) {}
+                            try { speakArabic('أنت في ' + nm); } catch (e) {}
+                        }
+                    }, ANNOUNCE_AFTER);
+                }
+            }
+            function track(raw) {
+                const now = Date.now();
+                if (raw !== pendRaw) { pendRaw = raw; pendT = now; return; }
+                if (now - pendT >= 600 && raw !== sub) {
+                    sub = raw;
+                    if (raw === 'SUJOOD') { sujoodCount++; state.sujoodInCurrentRakah = Math.min(2, sujoodCount); try { updateSujoodUI(); } catch (e) {} }
+                    if (raw === 'SITTING') sitSince = now;
+                }
+            }
+            processDetectedPoseWithSmoothing = function (raw) {
+                if (!LSg('simple_mode', true)) return origProcess(raw);
+                const g = GROUP[raw];
+                if (!g) return;
+                hist.push(g);
+                if (hist.length > state.HISTORY_SIZE) hist.shift();
+                if (counting && inRak && g === 'DOWN') track(raw);
+                if (hist.length === state.HISTORY_SIZE && hist.every(x => x === g) && g !== group) { group = g; onGroup(g); }
+            };
+            setInterval(() => {
+                if (!counting || !inRak || group !== 'DOWN') return;
+                const n = state.rakahCount + 1, now = Date.now();
+                if (state.targetRakah > 0 && n >= state.targetRakah && sujoodCount >= 1 &&
+                    ((sub === 'SITTING' && now - sitSince >= FINAL_SIT && now - downSince >= FINAL_MIN_DOWN) || now - downSince >= FINAL_FALLBACK)) finish(true);
+            }, 400);
+            const origReset = resetPrayer;
+            resetPrayer = function () { stopCounting(); origReset(); };
+
+            // خيار الوضع المبسّط في بطاقة الحساسية
+            const sr = document.getElementById('sensRange');
+            if (sr) {
+                sr.parentElement.insertAdjacentHTML('afterend', '<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:#cbd5e1;margin:6px 0"><span>الوضع المبسّط: قيام/ركوع مقابل جلوس/سجود (أدق)</span><input type="checkbox" id="simpleMode" style="width:22px;height:22px"></label>');
+                const cb = document.getElementById('simpleMode');
+                cb.checked = LSg('simple_mode', true);
+                cb.onchange = () => { LSs('simple_mode', cb.checked); stopCounting(); };
+            }
+
+            /* ---- ملء الشاشة: تعطيل خصائص الأجداد التي تقصّ العنصر الثابت ---- */
+            const PROPS = ['transform', 'filter', 'backdrop-filter', '-webkit-backdrop-filter', 'perspective', 'contain', 'will-change', 'overflow', 'translate', 'scale', 'rotate', 'clip-path', 'z-index'];
+            let saved = [];
+            window.__fsAnc = function (b, on) {
+                if (on) {
+                    saved = [];
+                    let el = b.parentElement;
+                    while (el && el !== document.documentElement) {
+                        const prev = {};
+                        PROPS.forEach(p => { prev[p] = [el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]; });
+                        saved.push([el, prev]);
+                        const pos = getComputedStyle(el).position;
+                        ['transform', 'filter', 'backdrop-filter', '-webkit-backdrop-filter', 'perspective', 'contain', 'translate', 'scale', 'rotate', 'clip-path'].forEach(p => el.style.setProperty(p, 'none', 'important'));
+                        el.style.setProperty('will-change', 'auto', 'important');
+                        el.style.setProperty('overflow', 'visible', 'important');
+                        if (pos !== 'static') el.style.setProperty('z-index', '9999', 'important');
+                        el = el.parentElement;
+                    }
+                } else {
+                    saved.forEach(([el, prev]) => {
+                        PROPS.forEach(p => { const [v, pr] = prev[p]; if (v) el.style.setProperty(p, v, pr); else el.style.removeProperty(p); });
+                    });
+                    saved = [];
+                }
+            };
+
+            /* ---- تأكيد الخروج ---- */
+            const modal = document.createElement('div');
+            modal.id = 'exitModal';
+            modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:10010;background:rgba(2,6,23,.88);align-items:center;justify-content:center;direction:rtl;font-family:Cairo,sans-serif';
+            modal.innerHTML = '<div style="background:#0f172a;border:1px solid #334155;border-radius:20px;padding:22px;margin:20px;max-width:340px;text-align:center;color:#e2e8f0"><div style="font-size:20px;font-weight:800;margin-bottom:8px">الخروج من البرنامج؟</div><div style="font-size:14px;color:#94a3b8;margin-bottom:16px">سيتوقف عدّ الركعات. وسيبقى الأذان مجدولاً إن كنت فعّلته.</div><button id="exStay" style="width:100%;padding:12px;border-radius:12px;background:#059669;color:#fff;font:800 16px Cairo,sans-serif;border:0;margin-bottom:8px">البقاء في البرنامج</button><button id="exOut" style="width:100%;padding:12px;border-radius:12px;background:#7f1d1d;color:#fff;font:800 16px Cairo,sans-serif;border:0">خروج</button></div>';
+            document.body.appendChild(modal);
+            const guard = () => { try { history.pushState({ g: 1 }, ''); } catch (e) {} };
+            guard();
+            window.addEventListener('popstate', () => {
+                guard();
+                if (modal.style.display === 'flex') { modal.style.display = 'none'; return; }
+                if (box.classList.contains('fs')) { document.getElementById('fsBtn').click(); return; }
+                const hub = document.getElementById('hub');
+                if (hub && hub.classList.contains('on')) { document.getElementById('hubClose').click(); return; }
+                const dc = document.getElementById('diagClose');
+                if (dc && dc.parentElement.style.display === 'block') { dc.click(); return; }
+                modal.style.display = 'flex';
+            });
+            document.getElementById('exStay').onclick = () => { modal.style.display = 'none'; };
+            document.getElementById('exOut').onclick = async () => {
+                try { stopCounting(); stopCamera(); } catch (e) {}
+                const AD = window.__plug && window.__plug('AdhanAlarm');
+                let nat = false; try { nat = Capacitor.isNativePlatform(); } catch (e) {}
+                try { if (AD && nat) { await AD.exitApp({}); return; } } catch (e) {}
+                try { window.close(); } catch (e) {}
+                modal.style.display = 'none';
+            };
+        })();
 </script>
 </body>
 </html>
